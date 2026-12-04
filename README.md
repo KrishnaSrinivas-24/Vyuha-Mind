@@ -53,7 +53,7 @@ With `ENABLE_ADK_AGENTS=false` (the default), the Customer, Competitor and Inves
 - Agent output is checked for required keys. A timeout, exception or bad output is recorded as `agent_timeout:<agent>`, `agent_fail:<agent>` or `llm_parse_fail:<agent>`, and the previous state is kept for that step.
 - Every response includes `diagnostics.step_agent_modes`, showing which mode (`deterministic`, `adk`, `grok`, `free_market_intel`, `deterministic_defaults`) produced each value.
 - Every LLM call (Gemini via ADK, Grok, PRD extraction) is recorded with model, input/output tokens, latency and outcome (`ok`, `parse_fail`, `rate_limited`, `error:<type>`). `/simulate` returns the per-call list in `diagnostics.llm_calls` and a summary in `diagnostics.llm` (call count, outcomes, token totals, p50/p95 latency). Dollar cost is left out on purpose: it is computed by the eval harness from these token counts and a dated price table.
-- After 3 consecutive LLM failures the process stops calling the LLM and stays deterministic.
+- After 3 consecutive LLM failures a circuit breaker skips LLM calls for 30 s (`LLM_BREAKER_COOLDOWN_SECONDS`), then tries one call again. Skipped calls show up as `skipped_breaker_open` in `diagnostics.llm.outcomes`.
 - Cost guards: `/simulate/monte-carlo` is capped at 200 runs × 20 steps, and its perturbed runs never call an LLM. POST requests are rate-limited per IP (`RATE_LIMIT_PER_MINUTE`, default 30).
 
 ### Scoring

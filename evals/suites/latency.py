@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 
 from fastapi.testclient import TestClient
 
-from evals.common import cost_usd, percentile
+from evals.common import cost_usd, outcome_counts, percentile
 from evals.inputs import grid
 
 STEPS = 5
@@ -31,6 +31,8 @@ def run(mode: str, n_runs: int) -> Dict[str, Any]:
     costs: List[float] = []
     failures = 0
     statuses: Dict[str, int] = {}
+    all_calls: List[Dict[str, Any]] = []
+    runs_without_llm = 0
     for raw in grid(limit=n_runs):
         started = time.perf_counter()
         resp = client.post("/simulate", json={"input": raw, "num_steps": STEPS})
@@ -42,6 +44,9 @@ def run(mode: str, n_runs: int) -> Dict[str, Any]:
         llm = body.get("diagnostics", {}).get("llm", {})
         calls = body.get("diagnostics", {}).get("llm_calls", [])
         calls_per_run.append(llm.get("calls", 0))
+        all_calls.extend(calls)
+        if not llm.get("calls"):
+            runs_without_llm += 1
         in_tok.append(llm.get("input_tokens") or 0)
         out_tok.append(llm.get("output_tokens") or 0)
         costs.append(cost_usd(calls)["usd"])
@@ -54,6 +59,10 @@ def run(mode: str, n_runs: int) -> Dict[str, Any]:
         "steps": STEPS,
         "http_failures": failures,
         "latency_ms": {"p50": percentile(latencies, 50), "p95": percentile(latencies, 95), "max": round(max(latencies), 1)},
+        # A run with no LLM calls fell back to deterministic agents, so its
+        # latency is not an LLM latency. Check this before quoting the p50.
+        "runs_without_llm": runs_without_llm,
+        "llm_outcomes": outcome_counts(all_calls),
         "llm_calls_per_run": {"mean": mean(calls_per_run), "max": max(calls_per_run) if calls_per_run else None},
         "tokens_per_run": {"input_mean": mean(in_tok), "output_mean": mean(out_tok)},
         "cost_usd_per_run": {"mean": round(statistics.mean(costs), 6) if costs else None,

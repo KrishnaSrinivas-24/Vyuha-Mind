@@ -18,7 +18,7 @@ from app.input_handler import build_config
 from app.prd_extractor import extract_prd_fields
 from app.utils import audience_type, region_code
 
-from evals.common import EVALS_DIR, cost_usd, norm, percentile, rate, tokens
+from evals.common import outcome_counts, EVALS_DIR, cost_usd, norm, percentile, rate, tokens
 
 CATEGORICAL = ["product_name", "price", "region", "pricing_strategy", "target_audience", "scenario_tag"]
 
@@ -136,6 +136,6 @@ def run(mode: str, dataset: str = "prd") -> Dict[str, Any]:
         "all_fields_correct": rate(sum(all(r["checks"].values()) for r in rows), n),
         "features_f1_mean": round(sum(r["features_f1"] for r in rows) / n, 3),
         "latency_ms": {"p50": percentile(latencies, 50), "p95": percentile(latencies, 95)},
-        "llm": {"calls": len(all_calls), "cost": cost_usd(all_calls)},
+        "llm": {"calls": len(all_calls), "outcomes": outcome_counts(all_calls), "cost": cost_usd(all_calls)},
         "rows": rows,
     }

@@ -93,6 +93,9 @@ def summarize(calls: List[Dict[str, Any]]) -> Dict[str, Any]:
     outcomes: Dict[str, int] = {}
     for c in calls:
         outcomes[c["outcome"]] = outcomes.get(c["outcome"], 0) + 1
+    # Calls the circuit breaker skipped were never sent: count them in
+    # outcomes only, not in calls, tokens or latency.
+    calls = [c for c in calls if c["outcome"] != "skipped_breaker_open"]
     latencies = [c["latency_ms"] for c in calls]
     in_tok = [c["input_tokens"] for c in calls if c["input_tokens"] is not None]
     out_tok = [c["output_tokens"] for c in calls if c["output_tokens"] is not None]

@@ -33,8 +33,11 @@ except Exception:  # pragma: no cover - depends on optional install
 
 # Current stable, low-cost Gemini model. Override with GEMINI_MODEL.
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-# After this many consecutive failures, stop calling the LLM for the rest of the process.
+# After this many consecutive failures the circuit breaker opens: LLM calls are
+# skipped (deterministic fallback) for LLM_BREAKER_COOLDOWN_SECONDS, then one
+# trial call is allowed. A success closes the breaker; a failure reopens it.
 MAX_CONSECUTIVE_FAILURES = 3
+BREAKER_COOLDOWN_SECONDS = float(os.getenv("LLM_BREAKER_COOLDOWN_SECONDS", "30"))
 
 
 def _as_bool(value: str) -> bool:
@@ -99,6 +102,11 @@ class AdkJsonAgentRunner:
         self._app_name = "vyuha-mind-simulator"
         self._session_service = InMemorySessionService() if self._enabled else None
         self._consecutive_failures = 0
+        self._breaker_open_until = 0.0
+
+    @property
+    def breaker_open(self) -> bool:
+        return time.monotonic() < self._breaker_open_until
 
     @property
     def enabled(self) -> bool:
@@ -117,6 +125,13 @@ class AdkJsonAgentRunner:
         output_schema: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
         if not self._enabled or not self._session_service or llm_telemetry.llm_disabled():
+            return None
+        if self.breaker_open:
+            # Recorded so a run shows which agents fell back and why.
+            llm_telemetry.record(
+                provider="gemini-adk", model=self._model, agent=name,
+                latency_ms=0.0, outcome="skipped_breaker_open",
+            )
             return None
 
         started = time.perf_counter()
@@ -138,8 +153,11 @@ class AdkJsonAgentRunner:
             else:
                 self._consecutive_failures += 1
                 if self._consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
-                    logger.warning("Disabling LLM calls after %d consecutive failures", self._consecutive_failures)
-                    self._enabled = False
+                    logger.warning(
+                        "LLM breaker open for %.0f s after %d consecutive failures",
+                        BREAKER_COOLDOWN_SECONDS, self._consecutive_failures,
+                    )
+                    self._breaker_open_until = time.monotonic() + BREAKER_COOLDOWN_SECONDS
             return result
 
         session_id = str(uuid4())

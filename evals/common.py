@@ -46,6 +46,8 @@ def cost_usd(calls: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     unpriced_models = set()
     calls_without_usage = 0
     for call in calls:
+        if call.get("outcome") == "skipped_breaker_open":
+            continue  # never sent, costs nothing
         model = call.get("model")
         price = PRICES.get(model) if model else None
         if price is None:
@@ -69,3 +71,12 @@ def norm(text: Any) -> str:
 
 def tokens(text: Any) -> set:
     return set(norm(text).split())
+
+
+def outcome_counts(calls: Iterable[Dict[str, Any]]) -> Dict[str, int]:
+    """How many recorded LLM calls ended ok, timed out, failed, or were skipped."""
+    counts: Dict[str, int] = {}
+    for call in calls:
+        key = call.get("outcome") or "unknown"
+        counts[key] = counts.get(key, 0) + 1
+    return dict(sorted(counts.items()))

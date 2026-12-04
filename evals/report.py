@@ -21,6 +21,10 @@ def _ms(v: Any) -> str:
     return "n/a" if v is None else f"{v:,.0f} ms" if v >= 10 else f"{v:.1f} ms"
 
 
+def _outcomes(counts: Dict[str, int]) -> str:
+    return ", ".join(f"{k}: {v}" for k, v in counts.items())
+
+
 def _section(res: Dict[str, Any]) -> List[str]:
     s = res["suites"]
     title = "Deterministic mode (no LLM)" if res["mode"] == "deterministic" else f"LLM mode ({res['model']})"
@@ -43,7 +47,10 @@ def _section(res: Dict[str, Any]) -> List[str]:
         for f, r in p["per_field"].items():
             lines.append(f"| {f} | {_pct(r)} |")
         lines += [f"| Latency per PRD | p50 {_ms(p['latency_ms']['p50'])}, p95 {_ms(p['latency_ms']['p95'])} |",
-                  f"| LLM calls / cost | {p['llm']['calls']} calls, ${p['llm']['cost']['usd']:.4f} total |", ""]
+                  f"| LLM calls / cost | {p['llm']['calls']} calls, ${p['llm']['cost']['usd']:.4f} total |"]
+        if p["llm"].get("outcomes"):
+            lines.append(f"| LLM call outcomes | {_outcomes(p['llm']['outcomes'])} |")
+        lines.append("")
 
     if "consistency" in s:
         c = s["consistency"]
@@ -84,6 +91,8 @@ def _section(res: Dict[str, Any]) -> List[str]:
                   "| Metric | Result |", "|---|---|",
                   f"| Latency | p50 {_ms(l['latency_ms']['p50'])}, p95 {_ms(l['latency_ms']['p95'])}, max {_ms(l['latency_ms']['max'])} |",
                   f"| LLM calls per run | mean {l['llm_calls_per_run']['mean']}, max {l['llm_calls_per_run']['max']} |",
+                  *([f"| Runs with no LLM call (deterministic fallback) | {l['runs_without_llm']} of {l['runs']} |"] if res["mode"] == "llm" and "runs_without_llm" in l else []),
+                  *([f"| LLM call outcomes | {_outcomes(l['llm_outcomes'])} |"] if l.get("llm_outcomes") else []),
                   f"| Tokens per run | {l['tokens_per_run']['input_mean']} in, {l['tokens_per_run']['output_mean']} out (mean) |",
                   f"| Cost per run | mean ${cost['mean']:.5f}, p95 ${cost['p95']:.5f} |",
                   f"| HTTP failures | {l['http_failures']} |",

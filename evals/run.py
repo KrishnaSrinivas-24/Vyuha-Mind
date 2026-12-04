@@ -60,7 +60,8 @@ def _git_commit() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["deterministic", "llm"], default="deterministic")
-    parser.add_argument("--suites", default="prd,prd_holdout,consistency,faults,latency")
+    parser.add_argument("--suites", default=None,
+                        help="comma list; default all five (deterministic) or prd,prd_holdout,latency (llm)")
     parser.add_argument("--quick", action="store_true", help="smaller samples (CI smoke run)")
     parser.add_argument("--live-sources", action="store_true", help="let the market agent call news/Reddit/Wikipedia")
     parser.add_argument("--no-write", action="store_true", help="print results, don't write files")
@@ -69,6 +70,9 @@ def main() -> None:
     _configure(args.mode, args.live_sources)
     import logging
     logging.disable(logging.WARNING)
+    # The genai client closes its HTTP pool after asyncio.run() has closed the
+    # loop and asyncio logs "Event loop is closed" at ERROR. Harmless; hide it.
+    logging.getLogger("asyncio").setLevel(logging.CRITICAL)
 
     from app.adk_runtime import gemini_model
     from evals.suites import consistency, faults, latency, prd_extraction
@@ -81,7 +85,9 @@ def main() -> None:
     else:
         sizes = dict(repeats=3, repeat_inputs=20, fault_inputs=20, latency_runs=108)
 
-    wanted = set(args.suites.split(","))
+    # The consistency suite alone would make ~2,000 calls in LLM mode.
+    default_suites = "prd,prd_holdout,latency" if args.mode == "llm" else "prd,prd_holdout,consistency,faults,latency"
+    wanted = set((args.suites or default_suites).split(","))
     out = {
         "mode": args.mode,
         "model": gemini_model() if args.mode == "llm" else None,
