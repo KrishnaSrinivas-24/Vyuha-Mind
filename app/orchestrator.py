@@ -1,21 +1,75 @@
+"""
+Multi-Agent Orchestration Engine
+
+Coordinates the execution of four specialized AI agents (market, customer, competitor, investor)
+in a simulation loop. Implements:
+- Sequential agent execution (market, then customer → competitor → investor per step) with timeouts
+- Graceful fallback logic when agents fail
+- Convergence detection to stop early when demand stabilizes
+- Comprehensive logging and diagnostics
+
+Key Design Patterns:
+- Timeout-safe agent calls prevent hanging on slow LLM APIs
+- All agents have deterministic fallback values
+- Agent failures don't halt the simulation
+- Early convergence detection optimizes runtime
+"""
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from copy import deepcopy
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from app.agents import competitor_agent, customer_agent, investor_agent, market_analysis_agent
+import os
 
-AGENT_TIMEOUT_SECONDS = 12.0
-CONVERGENCE_DELTA_THRESHOLD = 0.01
-CONVERGENCE_STREAK_REQUIRED = 2
+from app import llm_telemetry
+from app.agents import (
+    competitor_agent,
+    customer_agent,
+    investor_agent,
+    market_analysis_agent,
+    scenario_market_defaults,
+)
+
+# Configuration constants
+AGENT_TIMEOUT_SECONDS = float(os.getenv("AGENT_TIMEOUT_SECONDS", "12"))  # Timeout per agent call (seconds)
+# The market agent tries up to four tiers in sequence (free sources ~4 s in parallel,
+# Grok up to 8 s, then Gemini), so its budget must exceed the sum of its parts.
+MARKET_TIMEOUT_SECONDS = float(os.getenv("MARKET_TIMEOUT_SECONDS", "25"))
+CONVERGENCE_DELTA_THRESHOLD = 0.01  # Min demand delta to trigger convergence check
+CONVERGENCE_STREAK_REQUIRED = 2  # How many steps of low delta to trigger early stop
 
 
-def _run_with_timeout(fn: Callable[..., Dict[str, Any]], *args: Any) -> Dict[str, Any]:
+def _run_with_timeout(
+    fn: Callable[..., Dict[str, Any]], *args: Any, timeout: Optional[float] = None
+) -> Dict[str, Any]:
+    """
+    Execute a function with timeout protection using thread pool.
+    
+    Prevents agent calls from hanging if LLM APIs are slow or unresponsive.
+    Uses ThreadPoolExecutor with explicit timeout handling and cleanup.
+    
+    Args:
+        fn: Callable to execute (typically an agent function)
+        *args: Arguments to pass to the function
+        
+    Returns:
+        Function result as dictionary
+        
+    Raises:
+        TimeoutError: If function exceeds AGENT_TIMEOUT_SECONDS
+        Exception: Any exception raised by the function
+        
+    Note:
+        The executor is immediately shut down without blocking
+        to prevent resource leaks on timeout scenarios.
+    """
     executor = ThreadPoolExecutor(max_workers=1)
-    future = executor.submit(fn, *args)
+    # Run in a copy of the caller's context so LLM telemetry and llm_off() reach the worker thread.
+    future = executor.submit(llm_telemetry.run_in_context(fn, *args))
     try:
-        return future.result(timeout=AGENT_TIMEOUT_SECONDS)
+        return future.result(timeout=AGENT_TIMEOUT_SECONDS if timeout is None else timeout)
     except TimeoutError:
         future.cancel()
         raise
@@ -31,6 +85,41 @@ def _safe_agent_call(
     required_keys: List[str],
     args: Tuple[Any, ...],
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """
+    Safely call an agent with timeout, error handling, and validation.
+    
+    Catches all exceptions (timeout, parsing, network) and returns graceful
+    error tuples instead of raising. Validates that returned output contains
+    all required keys before returning success.
+    
+    Args:
+        agent_name: Name of the agent (for error reporting)
+        fn: Agent function to call
+        required_keys: List of keys that must exist in output dict
+        args: Arguments to pass to the agent function
+        
+    Returns:
+        Tuple of (output_dict or None, error_string or None)
+        - On success: (output_dict, None)
+        - On failure: (None, error_code_string)
+        
+    Error codes:
+        - "agent_timeout:{name}" — Agent exceeded time limit
+        - "agent_fail:{name}" — Agent raised an exception
+        - "llm_parse_fail:{name}" — Output wasn't a dict or missing keys
+        
+    Example:
+        >>> output, err = _safe_agent_call(
+        ...     agent_name="customer",
+        ...     fn=customer_agent,
+        ...     required_keys=["demand", "sentiment"],
+        ...     args=(state, config)
+        ... )
+        >>> if err:
+        ...     print(f"Agent failed: {err}")
+        ... else:
+        ...     print(f"Demand: {output['demand']}")
+    """
     try:
         output = _run_with_timeout(fn, *args)
     except TimeoutError:
@@ -49,6 +138,29 @@ def _safe_agent_call(
 
 
 def initialize_state(config: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Initialize simulation state from config.
+    
+    Creates the initial state dictionary with all metrics at default values
+    (demand/competition/confidence at 0.5, risk at 0.3). These represent
+    neutral market conditions before any agent reasoning.
+    
+    Args:
+        config: Normalized configuration dict with product, audience, market info
+        
+    Returns:
+        Initial state dict with all metrics and empty history lists
+        
+    State Structure:
+        - Metrics: demand, competition, confidence, risk (0-1 scale)
+        - Market factors: price_index, market_volatility, supply_disruption, etc.
+        - History: Lists of decisions from each agent per step
+        
+    Example:
+        >>> state = initialize_state(config)
+        >>> assert state['demand'] == 0.5
+        >>> assert len(state['customer_history']) == 0
+    """
     return {
         "raw_price": config["product"]["raw_price"],
         "price_index": config["product"]["price_index"],
@@ -75,6 +187,67 @@ def initialize_state(config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def run_simulation(config: Dict[str, Any], num_steps: int = 5) -> Dict[str, Any]:
+    """Run the simulation and attach LLM telemetry (calls, tokens, latency) to diagnostics."""
+    token = llm_telemetry.start_run()
+    try:
+        result = _run_simulation(config, num_steps)
+    finally:
+        calls = llm_telemetry.end_run(token)
+    result["diagnostics"]["llm"] = llm_telemetry.summarize(calls)
+    result["diagnostics"]["llm_calls"] = calls
+    return result
+
+
+def _run_simulation(config: Dict[str, Any], num_steps: int = 5) -> Dict[str, Any]:
+    """
+    Execute the complete multi-agent simulation.
+    
+    Orchestrates market analysis, then runs a loop of customer/competitor/investor
+    agent reasoning steps. Implements:
+    - Sequential agent execution in each step (each agent reads the previous agent's update)
+    - Graceful fallback for failed agents
+    - Convergence detection (early stop when demand stabilizes)
+    - Comprehensive logging and error tracking
+    
+    Execution Flow:
+    1. Run market analysis agent (sets initial market conditions)
+    2. For each step:
+       a. Customer agent updates demand
+       b. Competitor agent updates competition & price
+       c. Investor agent updates confidence & risk
+       d. Check if demand has converged (stop early if stable)
+    3. Return history, logs, and diagnostics
+    
+    Args:
+        config: Normalized configuration dict with product/market/audience info
+        num_steps: Number of simulation steps to run (default 5, max 120)
+        
+    Returns:
+        Dict with keys:
+        - history: List of state snapshots after each step
+        - agent_logs: List of agent execution details per step
+        - market_context: Market analysis results and metadata
+        - final_state: State at end of simulation
+        - warnings: List of error/warning codes that occurred
+        - diagnostics: Detailed execution mode and error tracking info
+        
+    Error Handling:
+        - Agent timeout: Returns safe default values, logs warning
+        - Agent parsing error: Uses previous step's values, logs warning
+        - Market analysis fail: Uses deterministic defaults, continues simulation
+        - Loop exception: Returns partial history with warning
+        
+    Early Convergence:
+        If demand delta < CONVERGENCE_DELTA_THRESHOLD for CONVERGENCE_STREAK_REQUIRED
+        consecutive steps, simulation stops early and warning is added.
+        
+    Example:
+        >>> result = run_simulation(config, num_steps=5)
+        >>> print(f"Simulated {len(result['history'])} steps")
+        >>> print(f"Final demand: {result['final_state']['demand']:.2f}")
+        >>> if 'convergence_early_stop' in ' '.join(result['warnings']):
+        ...     print("Early stop due to convergence")
+    """
     state = initialize_state(config)
     history: List[Dict[str, Any]] = []
     agent_logs: List[Dict[str, Any]] = []
@@ -87,23 +260,15 @@ def run_simulation(config: Dict[str, Any], num_steps: int = 5) -> Dict[str, Any]
     previous_demand = float(state["demand"])
 
     try:
-        market = _run_with_timeout(market_analysis_agent, config)
+        market = _run_with_timeout(market_analysis_agent, config, timeout=MARKET_TIMEOUT_SECONDS)
         if not isinstance(market, dict):
             raise ValueError("invalid_market_output")
-    except Exception:
-        market = {
-            "fuel_price_index": 0.5,
-            "supply_disruption": 0.5,
-            "demand_shift": 0.5,
-            "market_volatility": 0.5,
-            "price_sensitivity": state["price_sensitivity"],
-            "market_pressure": 0.5,
-            "consumer_stress": 0.5,
-            "summary": "Fallback market context was used.",
-            "key_events": ["Market agent fallback"],
-            "sources_used": ["market_agent_fallback"],
-        }
-        warnings.append("market_agent_fail_fallback_used")
+    except TimeoutError:
+        market = scenario_market_defaults(config, reason="timeout")
+        warnings.append("market_agent_timeout_scenario_defaults_used")
+    except Exception as exc:
+        market = scenario_market_defaults(config, reason=type(exc).__name__)
+        warnings.append("market_agent_fail_scenario_defaults_used")
 
     state.update(
         {
@@ -300,6 +465,49 @@ def run_simulation_with_fixed_market(
     market_context_values: Dict[str, Any],
     num_steps: int,
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """
+    Run simulation with fixed market conditions (for recommendation engine).
+    
+    Similar to run_simulation but uses predetermined market values instead of
+    querying the market analysis agent. Used by the recommendation engine to
+    test multiple pricing/positioning variations against the same market.
+    
+    This enables fair comparison: each variation is evaluated under identical
+    market conditions, isolating the effect of the pricing/positioning change.
+    
+    Args:
+        config: Normalized configuration dict with product/market/audience info
+        market_context_values: Pre-determined market metrics to use for all steps
+                             (typically from a prior market analysis)
+        num_steps: Number of simulation steps to run
+        
+    Returns:
+        Tuple of (final_state, history)
+        - final_state: State after all steps
+        - history: List of state snapshots after each step
+        
+    Differences from run_simulation:
+        - No market agent call (uses provided values)
+        - No convergence detection (runs all steps)
+        - Minimal error handling (returns None silently on agent failures)
+        - No diagnostics/warnings (simplified for recommendation use)
+        
+    Use Case:
+        Recommendation engine generates 3 variations (different prices/positions),
+        runs each through this function with same market conditions, compares results.
+        
+    Example:
+        >>> # Get market context from prior simulation
+        >>> market_ctx = result['market_context']
+        >>> # Test new pricing variation
+        >>> new_config = modify_price(config, new_price=4000)
+        >>> final_state, hist = run_simulation_with_fixed_market(
+        ...     new_config,
+        ...     market_ctx,
+        ...     num_steps=5
+        ... )
+        >>> print(f"New pricing demand: {final_state['demand']:.2f}")
+    """
     state = initialize_state(config)
     history: List[Dict[str, Any]] = []
     state.update(market_context_values)

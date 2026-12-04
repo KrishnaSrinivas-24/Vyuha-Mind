@@ -1,10 +1,23 @@
+"""Gemini calls through Google ADK, with bounded failure handling and telemetry.
+
+Every call goes through ``AdkJsonAgentRunner.run_json_agent``, which records
+model, token usage, latency and outcome via ``app.llm_telemetry``. Any failure
+returns ``None`` so the calling agent falls back to its deterministic value.
+"""
+
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
+import time
 from typing import Any, Dict, Optional
 from uuid import uuid4
-from app.key_manager import key_manager
+
+from app import llm_telemetry
+
+logger = logging.getLogger(__name__)
 
 ADK_AVAILABLE = False
 
@@ -15,12 +28,29 @@ try:
     from google.genai import types
 
     ADK_AVAILABLE = True
-except Exception:
+except Exception:  # pragma: no cover - depends on optional install
     ADK_AVAILABLE = False
+
+# Current stable, low-cost Gemini model. Override with GEMINI_MODEL.
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+# After this many consecutive failures, stop calling the LLM for the rest of the process.
+MAX_CONSECUTIVE_FAILURES = 3
 
 
 def _as_bool(value: str) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def gemini_api_key() -> Optional[str]:
+    """One key, read from GOOGLE_API_KEY or GEMINI_API_KEY. No key pools or rotation."""
+    key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    if key and not os.getenv("GOOGLE_API_KEY"):
+        os.environ["GOOGLE_API_KEY"] = key  # google-genai / ADK read GOOGLE_API_KEY
+    return key
+
+
+def gemini_model() -> str:
+    return os.getenv("GEMINI_MODEL") or os.getenv("ADK_MODEL") or DEFAULT_GEMINI_MODEL
 
 
 def adk_is_enabled() -> bool:
@@ -28,7 +58,7 @@ def adk_is_enabled() -> bool:
         return False
     if not _as_bool(os.getenv("ENABLE_ADK_AGENTS", "false")):
         return False
-    return bool(os.getenv("GOOGLE_API_KEY"))
+    return bool(gemini_api_key())
 
 
 def _extract_json_text(text: str) -> Optional[Dict[str, Any]]:
@@ -48,17 +78,35 @@ def _extract_json_text(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _usage(event: Any) -> tuple[Optional[int], Optional[int]]:
+    meta = getattr(event, "usage_metadata", None)
+    if meta is None:
+        return None, None
+    return getattr(meta, "prompt_token_count", None), getattr(meta, "candidates_token_count", None)
+
+
+def _classify_error(exc: Exception) -> str:
+    msg = str(exc).lower()
+    if "resource_exhausted" in msg or "quota" in msg or "429" in msg:
+        return "rate_limited"
+    return f"error:{type(exc).__name__}"
+
+
 class AdkJsonAgentRunner:
     def __init__(self) -> None:
         self._enabled = adk_is_enabled()
-        self._model = os.getenv("ADK_MODEL", "gemini-2.0-flash")
-        self._app_name = "tcd-gcgc-simulator"
+        self._model = gemini_model()
+        self._app_name = "vyuha-mind-simulator"
         self._session_service = InMemorySessionService() if self._enabled else None
         self._consecutive_failures = 0
 
     @property
     def enabled(self) -> bool:
         return self._enabled
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     def run_json_agent(
         self,
@@ -68,10 +116,37 @@ class AdkJsonAgentRunner:
         prompt: str,
         output_schema: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
-        if not self._enabled or not self._session_service:
+        if not self._enabled or not self._session_service or llm_telemetry.llm_disabled():
             return None
 
-        try:
+        started = time.perf_counter()
+        in_tokens: Optional[int] = None
+        out_tokens: Optional[int] = None
+
+        def _done(outcome: str, result: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+            llm_telemetry.record(
+                provider="gemini-adk",
+                model=self._model,
+                agent=name,
+                latency_ms=(time.perf_counter() - started) * 1000.0,
+                outcome=outcome,
+                input_tokens=in_tokens,
+                output_tokens=out_tokens,
+            )
+            if result is not None:
+                self._consecutive_failures = 0
+            else:
+                self._consecutive_failures += 1
+                if self._consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                    logger.warning("Disabling LLM calls after %d consecutive failures", self._consecutive_failures)
+                    self._enabled = False
+            return result
+
+        session_id = str(uuid4())
+        user_id = "sim-user"
+        usage = {"in": None, "out": None}
+
+        async def _invoke() -> Optional[Dict[str, Any]]:
             agent = LlmAgent(
                 name=name,
                 model=self._model,
@@ -79,53 +154,53 @@ class AdkJsonAgentRunner:
                 output_schema=output_schema,
                 output_key="result",
             )
-            runner = Runner(
-                app_name=self._app_name,
-                agent=agent,
-                session_service=self._session_service,
-            )
-
-            user_id = "sim-user"
-            session = self._session_service.create_session_sync(
-                app_name=self._app_name,
-                user_id=user_id,
-                session_id=str(uuid4()),
-            )
+            runner = Runner(app_name=self._app_name, agent=agent, session_service=self._session_service)
+            await self._session_service.create_session(app_name=self._app_name, user_id=user_id, session_id=session_id)
             message = types.Content(role="user", parts=[types.Part(text=prompt)])
-
             latest_text = ""
-            for event in runner.run(user_id=user_id, session_id=session.id, new_message=message):
-                state_delta = {}
-                if getattr(event, "actions", None):
-                    state_delta = getattr(event.actions, "state_delta", None) or getattr(
-                        event.actions, "stateDelta", {}
+            result: Optional[Dict[str, Any]] = None
+            try:
+                # run_async raises model errors here, unlike the sync Runner.run,
+                # which swallows them in a background thread.
+                async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=message):
+                    ev_in, ev_out = _usage(event)
+                    if ev_in is not None:
+                        usage["in"] = (usage["in"] or 0) + ev_in
+                    if ev_out is not None:
+                        usage["out"] = (usage["out"] or 0) + ev_out
+                    state_delta: Any = {}
+                    if getattr(event, "actions", None):
+                        state_delta = getattr(event.actions, "state_delta", None) or {}
+                    if result is None and isinstance(state_delta, dict) and "result" in state_delta:
+                        raw = state_delta["result"]
+                        if isinstance(raw, dict):
+                            result = raw
+                        elif isinstance(raw, str):
+                            result = _extract_json_text(raw)
+                    content = getattr(event, "content", None)
+                    if content and getattr(content, "parts", None):
+                        for part in content.parts:
+                            text = getattr(part, "text", None)
+                            if text:
+                                latest_text = text
+            finally:
+                try:
+                    await self._session_service.delete_session(
+                        app_name=self._app_name, user_id=user_id, session_id=session_id
                     )
-                if isinstance(state_delta, dict) and "result" in state_delta:
-                    result = state_delta["result"]
-                    if isinstance(result, dict):
-                        return result
-                    if isinstance(result, str):
-                        parsed = _extract_json_text(result)
-                        if parsed is not None:
-                            return parsed
-                content = getattr(event, "content", None)
-                if content and getattr(content, "parts", None):
-                    for part in content.parts:
-                        text = getattr(part, "text", None)
-                        if text:
-                            latest_text = text
+                except Exception:
+                    pass
+            if result is None and latest_text:
+                result = _extract_json_text(latest_text)
+            return result
 
-            if latest_text:
-                return _extract_json_text(latest_text)
-            self._consecutive_failures = 0
-            return None
+        try:
+            # Agent calls run in worker threads (see orchestrator._run_with_timeout),
+            # which have no event loop of their own.
+            result = asyncio.run(_invoke())
         except Exception as exc:
-            self._consecutive_failures += 1
-            msg = str(exc).lower()
-            if "resource_exhausted" in msg or "quota" in msg or "429" in msg:
-                # Rotate key and stay enabled
-                key_manager.rotate_key()
-                print(f"⚠️ Quota hit in ADK. Rotated key. Prompt: {prompt[:50]}...")
-            elif self._consecutive_failures >= 3:
-                self._enabled = False
-            return None
+            in_tokens, out_tokens = usage["in"], usage["out"]
+            logger.warning("LLM call %s failed: %s", name, type(exc).__name__)
+            return _done(_classify_error(exc), None)
+        in_tokens, out_tokens = usage["in"], usage["out"]
+        return _done("ok" if result is not None else "parse_fail", result)

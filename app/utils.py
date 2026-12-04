@@ -7,6 +7,20 @@ def clamp(value: float, lower: float = 0.0, upper: float = 1.0) -> float:
     return max(lower, min(upper, value))
 
 
+# Price at which price_index = 0.5, in each region's local currency (INR, USD,
+# EUR). These are indicative consumer price points chosen as a modelling
+# assumption, not market data. They make the same product cost the same index
+# whether it is entered as Rs 5,000 in India or $60 in the US. India keeps its
+# original scale (Rs 10,000 -> 1.0).
+REFERENCE_PRICE: Dict[str, float] = {"IN": 5000.0, "US": 60.0, "EU": 55.0, "GLOBAL": 60.0}
+
+
+def price_to_index(price: float, region: str) -> float:
+    """Map a local-currency price to [0, 1]; 2x the regional reference price maps to 1.0."""
+    reference = REFERENCE_PRICE.get(region, REFERENCE_PRICE["GLOBAL"])
+    return clamp(float(price) / (2.0 * reference))
+
+
 def safe_float(value: Any, default: float) -> float:
     try:
         return float(value)

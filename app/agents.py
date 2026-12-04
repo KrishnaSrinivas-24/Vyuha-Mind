@@ -1,3 +1,35 @@
+"""
+Autonomous AI Agents Module
+
+Four specialized AI agents that model different market participants:
+
+1. **Market Analysis Agent** — Analyzes geopolitical events and market trends
+   - Input: Market scenario, product, region, pricing strategy
+   - Output: Market metrics (volatility, demand shift, supply disruption, etc.)
+   - Execution: Free sources (News/Reddit RSS, Wikipedia) → Grok → Gemini via ADK → Scenario defaults
+
+2. **Customer Agent** — Models customer behavior and purchasing decisions
+   - Input: Current state, product features, price, market conditions
+   - Output: Demand signal, sentiment, price verdict, reasoning
+   - Execution: Deterministic formula + optional Gemini (ADK) adjustment
+
+3. **Competitor Agent** — Models competitive response and market positioning
+   - Input: Market threat level, product demand, current strategy
+   - Output: Competitive action, price adjustment, strategy, reasoning
+   - Execution: Deterministic threat model + optional Gemini (ADK) adjustment
+
+4. **Investor Agent** — Evaluates investment viability and risk
+   - Input: Growth signals, risk factors, market conditions
+   - Output: Confidence score, risk level, investment verdict, warnings
+   - Execution: Deterministic scoring + optional Gemini (ADK) adjustment
+
+Fallback Strategy:
+- All agents have deterministic baseline logic
+- Optional, bounded LLM adjustment via Gemini (Google ADK)
+- Agent failure doesn't halt simulation (fallback values returned)
+- Transparent execution mode tracking (deterministic vs. adk)
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -20,6 +52,34 @@ def _apply_market_context_adjustments(
     region: str,
     strategy: str,
 ) -> Dict[str, float]:
+    """
+    Apply scenario and regional adjustments to market metrics.
+    
+    Tweaks the base market values based on:
+    - Scenario (e.g., geopolitical_crisis, energy_crisis)
+    - Region (IN, US, EU patterns)
+    - Product type (electric cooker, etc.)
+    - Pricing strategy (penetration, premium, value-based)
+    
+    Args:
+        values: Base market metric dict (with demand_shift, volatility, etc.)
+        scenario_tag: Scenario identifier (e.g., "lpg_crisis", "stable_market")
+        product: Product name (lowercase)
+        region: Region code (IN, US, EU, etc.)
+        strategy: Pricing strategy (penetration, premium, value_based)
+        
+    Returns:
+        Adjusted market metrics (all clamped to [0,1])
+        
+    Adjustments Applied:
+        - Energy crisis + electric cooker: +15% demand shift
+        - India (IN): +10% price sensitivity, +5% consumer stress
+        - US: -5% price sensitivity
+        - EU: +5% market volatility
+        - Geopolitical crisis: +20% market volatility
+        - Penetration strategy: +20% price sensitivity
+        - Premium strategy: -30% price sensitivity
+    """
     adjusted = deepcopy(values)
 
     if product == "electric cooker" and scenario_tag == "energy_crisis":
@@ -42,21 +102,79 @@ def _apply_market_context_adjustments(
     return adjusted
 
 
-def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
+def _scenario_values(config: Dict[str, Any]) -> Dict[str, float]:
     scenario_tag = config["market"]["scenario_tag"]
-    defaults = deepcopy(SCENARIO_DEFAULTS.get(scenario_tag, SCENARIO_DEFAULTS["stable_market"]))
+    values = deepcopy(SCENARIO_DEFAULTS.get(scenario_tag, SCENARIO_DEFAULTS["stable_market"]))
+    return _apply_market_context_adjustments(
+        values,
+        scenario_tag=scenario_tag,
+        product=config["product"]["name"],
+        region=config["market"]["region"],
+        strategy=config["product"].get("pricing_strategy", ""),
+    )
 
+
+def scenario_market_defaults(config: Dict[str, Any], reason: str = "") -> Dict[str, Any]:
+    """Deterministic market context for the scenario: the last-resort fallback tier."""
+    scenario_tag = config["market"]["scenario_tag"]
+    region = config["market"]["region"]
+    events = [
+        "Energy and supply conditions reflected via deterministic defaults",
+        "Regional sensitivity adjustments applied",
+        "Pricing strategy modifiers applied",
+    ]
+    if reason:
+        events.insert(0, f"Live market analysis unavailable ({reason}); scenario defaults used")
+    return {
+        **_scenario_values(config),
+        "summary": f"Scenario '{scenario_tag}' is active for region {region}.",
+        "key_events": events,
+        "sources_used": ["deterministic_defaults"],
+        "execution_mode": "deterministic_defaults",
+    }
+
+
+def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Analyze market conditions and generate market metrics.
+    
+    Cascading fallback strategy ensures market analysis always succeeds:
+    1. Free market intel (Google News RSS, Reddit RSS, Wikipedia, pytrends)
+    2. Grok (xAI API), if GROK_API_KEY is set
+    3. Gemini via Google ADK, if ENABLE_ADK_AGENTS=true
+    4. Scenario defaults as the final fallback
+    
+    This ensures simulation never fails due to API unavailability while
+    preferring live data when available.
+    
+    Args:
+        config: Normalized config with market scenario, product, region, strategy
+        
+    Returns:
+        Dict with keys:
+        - Market metrics: fuel_price_index, supply_disruption, demand_shift,
+                         market_volatility, price_sensitivity, market_pressure,
+                         consumer_stress, etc. (all in [0,1] range)
+        - Reasoning: summary (str), key_events (list), sources_used (list)
+        - Metadata: execution_mode (grok/free_market_intel/adk/deterministic_defaults)
+        
+    Execution Modes:
+        - "grok": Live X/Twitter analysis via Grok API
+        - "free_market_intel": RSS, Reddit, Wikipedia aggregation
+        - "adk": LLM-generated analysis via Google Gemini
+        - "deterministic_defaults": Hard-coded scenario defaults
+        
+    Example:
+        >>> market = market_analysis_agent(config)
+        >>> print(f"Market volatility: {market['market_volatility']:.2f}")
+        >>> print(f"Source: {market['execution_mode']}")
+        >>> print(f"Key events: {', '.join(market['key_events'][:2])}")
+    """
+    scenario_tag = config["market"]["scenario_tag"]
     product = config["product"]["name"]
     region = config["market"]["region"]
     strategy = config["product"].get("pricing_strategy", "")
-
-    defaults = _apply_market_context_adjustments(
-        defaults,
-        scenario_tag=scenario_tag,
-        product=product,
-        region=region,
-        strategy=strategy,
-    )
+    defaults = _scenario_values(config)
 
     free_output = fetch_free_market_intel(config)
     if free_output:
@@ -195,20 +313,44 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
             "execution_mode": "adk",
         }
 
-    return {
-        **defaults,
-        "summary": f"Scenario '{scenario_tag}' is active for region {region}.",
-        "key_events": [
-            "Energy and supply conditions reflected via deterministic defaults",
-            "Regional sensitivity adjustments applied",
-            "Pricing strategy modifiers applied",
-        ],
-        "sources_used": ["deterministic_defaults"],
-        "execution_mode": "deterministic_defaults",
-    }
+    return scenario_market_defaults(config)
 
 
 def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Model customer behavior and purchasing decisions.
+    
+    Combines deterministic behavioral model with optional LLM enhancement:
+    - Deterministic: Formula-based demand calculation from market factors
+    - LLM adjustment: Gemini (ADK) proposes a bounded demand adjustment and reasoning
+    
+    Demand Factors:
+    - Price pressure (negative): Higher prices reduce demand
+    - Market boost (positive): Demand shifts from market events
+    - Quality boost (positive): Better features increase demand
+    - Competition drag (negative): More competitors reduce demand
+    - Consumer stress (negative multiplier): Hard times reduce spending
+    
+    Args:
+        state: Current simulation state (demand, price_index, features, etc.)
+        config: Configuration with region, pricing strategy, audience data
+        
+    Returns:
+        Dict with keys:
+        - demand: Updated demand signal (0-1 scale)
+        - sentiment: Customer mood ("very_positive", "positive", "neutral",
+                     "negative", "very_negative")
+        - price_verdict: Price perception ("too_expensive", "fair",
+                        "good_value", "excellent_value")
+        - reasoning: Explanation of customer reaction
+        - execution_mode: "deterministic" or "adk" (if LLM enhanced)
+        
+    Example:
+        >>> result = customer_agent(state, config)
+        >>> print(f"New demand: {result['demand']:.2f}")
+        >>> print(f"Sentiment: {result['sentiment']}")
+        >>> print(f"Reasoning: {result['reasoning']}")
+    """
     price_pressure = state["price_index"] * state["price_sensitivity"]
     market_boost = state["demand_shift"] * (1 - state["consumer_stress"] * 0.3)
     competition_drag = state["competition"] * 0.25
@@ -290,6 +432,44 @@ def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, A
 
 
 def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -> Dict[str, Any]:
+    """
+    Model competitive response based on perceived threat level.
+    
+    Threat Assessment:
+    - High threat (>75%): Aggressive response (price cuts 15%)
+    - Medium-high threat (>50%): Reactive response (price cuts 8%)
+    - Medium threat (>30%): Monitoring mode (marketing, minimal action)
+    - Low threat (≤30%): Ignore mode (no response)
+    
+    Step-based adjustments:
+    - Step 1: Competitors hesitant (60% of normal delta)
+    - Step 3+: Competitors emboldened (+2% base delta)
+    - High supply disruption: Blunted response (75% of normal)
+    
+    Threat Calculation:
+        threat = demand * 60% + market_volatility * 40%
+    
+    Args:
+        state: Current simulation state (demand, competition, market_volatility)
+        config: Configuration with product base price
+        step: Current step number (1-N) for step-based adjustments
+        
+    Returns:
+        Dict with keys:
+        - strategy: Competitive strategy ("aggressive", "reactive",
+                   "monitoring", "ignore")
+        - competition: Updated competition level (0-1)
+        - raw_price: New competitor price (in local currency)
+        - price_index: New price as 0-1 index
+        - competitor_action: Action taken ("price_cut", "feature_launch",
+                            "marketing_push", "none")
+        - competitor_reasoning: Explanation of competitive response
+        - execution_mode: "deterministic" or "adk" (if LLM enhanced)
+        
+    Price Constraints:
+        - Min price floor: 40% of product's base price (prevents irrational pricing)
+        - Max price cut per step: 20%
+    """
     threat = state["demand"] * 0.6 + state["market_volatility"] * 0.4
 
     if threat > 0.75:
@@ -377,7 +557,9 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
         "strategy": strategy,
         "competition": new_competition,
         "raw_price": round(new_price, 2),
-        "price_index": clamp(new_price / 10000.0),
+        # Scale the current index by the price change, so the regional
+        # currency normalisation and any penetration discount are preserved.
+        "price_index": clamp(state["price_index"] * (new_price / original_price)) if original_price > 0 else state["price_index"],
         "competitor_action": action,
         "competitor_reasoning": competitor_reasoning,
         "execution_mode": execution_mode,
@@ -385,11 +567,52 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
 
 
 def investor_agent(state: Dict[str, Any], step: int) -> Dict[str, Any]:
+    """
+    Evaluate investment viability based on growth, profit, and risk signals.
+    
+    Investment Scoring:
+    - Growth signal: demand * 60% + (1 - competition) * 40%
+    - Profit signal: 50% pricing power (price_index * 1.8, capped at 1) + 50% (1 - competition)
+    - Risk score: competition * 35% + volatility * 35% + stress * 20%
+    - Confidence: growth * 45% + profit * 30% + (1 - risk) * 25%
+      (weights sum to 1, so confidence can span the full 0-1 range;
+      the old formula topped out around 0.55)
+    
+    Investment Verdict:
+    - Confidence > 70%: "buy" (strong opportunity)
+    - Confidence > 50%: "hold" (monitor but don't commit)
+    - Confidence ≤ 50%: "avoid" (too risky)
+    
+    Risk Flags:
+    - Competition > 65%: "Competition escalating"
+    - Risk > 60%: "Macro risk elevated"
+    - Step ≥ 3 AND competition > 55%: "Window may narrow in late steps"
+    
+    Args:
+        state: Current simulation state (demand, competition, market_volatility,
+               consumer_stress, price_index)
+        step: Current step number (for late-stage risk assessment)
+        
+    Returns:
+        Dict with keys:
+        - confidence: Investor confidence level (0-1)
+        - risk: Risk assessment (0-1, higher = more risky)
+        - verdict: Investment recommendation ("buy", "hold", "avoid")
+        - risk_flags: List of risk factors identified
+        - reasoning: Explanation of investment thesis
+        - execution_mode: "deterministic" or "adk" (if LLM enhanced)
+        
+    Example:
+        >>> result = investor_agent(state, step=2)
+        >>> print(f"Verdict: {result['verdict']}")
+        >>> if result['risk_flags']:
+        ...     print(f"Warnings: {', '.join(result['risk_flags'])}")
+    """
     growth_signal = state["demand"] * 0.6 + (1 - state["competition"]) * 0.4
     risk = state["competition"] * 0.35 + state["market_volatility"] * 0.35 + state["consumer_stress"] * 0.2
-    profit_signal = clamp(state["price_index"] * 1.8 + (1 - state["competition"]) * 0.1)
+    profit_signal = clamp(0.5 * clamp(state["price_index"] * 1.8) + 0.5 * (1 - state["competition"]))
 
-    confidence = clamp(0.45 * growth_signal + 0.35 * profit_signal - 0.15 * risk)
+    confidence = clamp(0.45 * growth_signal + 0.30 * profit_signal + 0.25 * (1 - clamp(risk)))
 
     # deterministic baseline adjustments
     confidence = clamp(confidence + ((state["demand"] - 0.5) * 0.1))
@@ -434,9 +657,6 @@ def investor_agent(state: Dict[str, Any], step: int) -> Dict[str, Any]:
         verdict = "hold"
     else:
         verdict = "avoid"
-
-    if verdict == "buy" and confidence < 0.4:
-        verdict = "hold"
 
     risk_flags = []
     if state["competition"] > 0.65:

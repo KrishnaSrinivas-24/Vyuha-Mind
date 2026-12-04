@@ -7,6 +7,7 @@ from app.utils import (
     audience_type,
     feature_score,
     normalize_text,
+    price_to_index,
     region_code,
 )
 
@@ -35,7 +36,7 @@ def _scenario_from_keywords(text: str) -> str:
         return "geopolitical_crisis"
     if any(token in normalized for token in ["shortage", "supply", "disruption"]):
         return "supply_chain_disruption"
-    if any(token in normalized for token in ["inflation", "prices rising"]):
+    if any(token in normalized for token in ["recession", "downturn", "slump", "layoff", "inflation", "prices rising"]):
         return "recession"
     if any(token in normalized for token in ["growth", "boom", "demand rising"]):
         return "economic_growth"
@@ -117,7 +118,7 @@ def build_config(raw_input: Dict[str, Any]) -> Dict[str, Any]:
     if strategy == "penetration":
         effective_price *= 0.9
 
-    price_index = max(0.0, min(1.0, effective_price / 10000.0))
+    price_index = price_to_index(effective_price, normalized_region)
 
     scenario_text = str(raw_input["market_scenario"])
     scenario_tag, scenario_confidence = _embedding_like_match(scenario_text)

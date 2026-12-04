@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
@@ -11,6 +13,15 @@ from xml.etree import ElementTree
 import httpx
 
 from app.utils import clamp
+
+# Each source gets its own budget and all sources are fetched in parallel, so
+# the whole free-intel step takes about SOURCE_TIMEOUT_SECONDS, not the sum.
+SOURCE_TIMEOUT_SECONDS = float(os.getenv("SOURCE_TIMEOUT_SECONDS", "4"))
+
+
+def live_sources_enabled() -> bool:
+    """Live network sources can be switched off (tests, CI, offline demos)."""
+    return os.getenv("DISABLE_LIVE_MARKET_SOURCES", "false").strip().lower() not in {"1", "true", "yes", "on"}
 
 
 NEWS_KEYWORDS = {
@@ -56,7 +67,7 @@ def _source_selector(config: Dict[str, Any]) -> SourceDecision:
 def _fetch_google_news(query: str, max_items: int = 20) -> List[str]:
     url = f"https://news.google.com/rss/search?q={quote_plus(query)}&hl=en-IN&gl=IN&ceid=IN:en"
     try:
-        response = httpx.get(url, timeout=12.0)
+        response = httpx.get(url, timeout=SOURCE_TIMEOUT_SECONDS)
         response.raise_for_status()
         root = ElementTree.fromstring(response.text)
     except Exception:
@@ -76,7 +87,7 @@ def _fetch_reddit_rss(query: str, max_items: int = 20) -> List[str]:
     url = f"https://www.reddit.com/search.rss?q={quote_plus(query)}&sort=new"
     headers = {"User-Agent": "tcd-gcgc-simulator/1.0"}
     try:
-        response = httpx.get(url, timeout=12.0, headers=headers)
+        response = httpx.get(url, timeout=SOURCE_TIMEOUT_SECONDS, headers=headers)
         response.raise_for_status()
         root = ElementTree.fromstring(response.text)
     except Exception:
@@ -103,7 +114,7 @@ def _fetch_wikipedia_pageviews(product: str) -> Tuple[float, bool]:
         f"en.wikipedia/all-access/user/{normalized}/daily/{start}/{end}"
     )
     try:
-        response = httpx.get(url, timeout=12.0)
+        response = httpx.get(url, timeout=SOURCE_TIMEOUT_SECONDS)
         response.raise_for_status()
         data = response.json()
     except Exception:
@@ -179,23 +190,50 @@ def _build_query(config: Dict[str, Any]) -> str:
     return f"{product} {region} {scenario}".strip()
 
 
+def _gather_sources(decision: SourceDecision, query: str, config: Dict[str, Any]) -> Dict[str, Any]:
+    """Fetch every selected source in parallel; a source that misses the budget counts as unavailable."""
+    product = config["product"].get("name", "")
+    jobs = {}
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
+        if decision.google_news:
+            jobs["news"] = pool.submit(_fetch_google_news, query)
+        if decision.reddit_rss:
+            jobs["reddit"] = pool.submit(_fetch_reddit_rss, query)
+        if decision.wiki_pageviews:
+            jobs["wiki"] = pool.submit(_fetch_wikipedia_pageviews, product)
+        if decision.pytrends:
+            jobs["trends"] = pool.submit(
+                _fetch_pytrends_signal, [product, "fuel price", "shortage", "inflation"]
+            )
+        wait(list(jobs.values()), timeout=SOURCE_TIMEOUT_SECONDS + 1.0)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    defaults = {"news": [], "reddit": [], "wiki": (0.5, False), "trends": (0.5, False)}
+    results: Dict[str, Any] = dict(defaults)
+    for name, fut in jobs.items():
+        if fut.done() and not fut.cancelled() and fut.exception() is None:
+            results[name] = fut.result()
+    return results
+
+
 def fetch_free_market_intel(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if not live_sources_enabled():
+        return None
+
     decision = _source_selector(config)
     query = _build_query(config)
+    fetched = _gather_sources(decision, query, config)
     texts: List[str] = []
     sources_used: List[str] = []
 
-    if decision.google_news:
-        news = _fetch_google_news(query)
-        if news:
-            texts.extend(news)
-            sources_used.append("google_news_rss")
-
-    if decision.reddit_rss:
-        reddit = _fetch_reddit_rss(query)
-        if reddit:
-            texts.extend(reddit)
-            sources_used.append("reddit_rss")
+    if fetched["news"]:
+        texts.extend(fetched["news"])
+        sources_used.append("google_news_rss")
+    if fetched["reddit"]:
+        texts.extend(fetched["reddit"])
+        sources_used.append("reddit_rss")
 
     if not texts and not decision.wiki_pageviews and not decision.pytrends:
         return None
@@ -209,19 +247,10 @@ def fetch_free_market_intel(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     tech_hits = _count_keywords(texts, NEWS_KEYWORDS["tech"])
 
     sentiment = _sentiment_score(texts)
-    if decision.wiki_pageviews:
-        wiki_signal, wiki_used = _fetch_wikipedia_pageviews(config["product"].get("name", ""))
-    else:
-        wiki_signal, wiki_used = 0.5, False
+    wiki_signal, wiki_used = fetched["wiki"]
     if wiki_used:
         sources_used.append("wikipedia_pageviews")
-
-    if decision.pytrends:
-        trend_signal, trends_used = _fetch_pytrends_signal(
-            [config["product"].get("name", ""), "fuel price", "shortage", "inflation"]
-        )
-    else:
-        trend_signal, trends_used = 0.5, False
+    trend_signal, trends_used = fetched["trends"]
     if trends_used:
         sources_used.append("google_trends")
 

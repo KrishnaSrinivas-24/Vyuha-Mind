@@ -7,7 +7,7 @@
 
 Vyuha-Mind stress-tests a product launch against a market scenario (for example, an LPG supply crisis in India) and returns a 0–100 viability score with a status band, per-step agent reasoning and a pricing recommendation.
 
-Four agents (Market, Customer, Competitor, Investor) take turns updating a shared market state over several steps. Each agent is a **deterministic model with an optional, bounded LLM adjustment**: Gemini via [Google ADK](https://google.github.io/adk-docs/) can nudge an agent's numbers within fixed limits, and every LLM failure falls back to the deterministic value. That way a run always completes and stays explainable.
+Four agents (Market, Customer, Competitor, Investor) take turns updating a shared market state over several steps. Each agent is a **deterministic model with an optional, bounded LLM adjustment**: Gemini via [Google ADK](https://google.github.io/adk-docs/) (default model `gemini-3.5-flash-lite`) can nudge an agent's numbers within fixed limits, and every LLM failure falls back to the deterministic value. That way a run always completes and stays explainable.
 
 > Built during a hackathon in March 2026 as a team project.
 
@@ -20,8 +20,9 @@ Input (product, price, features, scenario, region)
   │
   ▼
 Market Analysis agent ── tries, in order:
-  │   1. Free sources: Google News RSS, Reddit RSS, Wikipedia pageviews (+ pytrends if installed)
-  │   2. Grok (xAI API), if GROK_API_KEY is set
+  │   1. Free sources, fetched in parallel (4 s each): Google News RSS, Reddit RSS,
+  │      Wikipedia pageviews, pytrends if installed
+  │   2. Grok (xAI API, 8 s), if GROK_API_KEY is set
   │   3. Gemini via Google ADK, if ENABLE_ADK_AGENTS=true
   │   4. Scenario defaults (hand-set values per scenario, adjusted for region and pricing strategy)
   ▼
@@ -48,9 +49,12 @@ With `ENABLE_ADK_AGENTS=false` (the default), the Customer, Competitor and Inves
 
 ### Reliability
 
-- Each agent call has a 12-second timeout (`AGENT_TIMEOUT_SECONDS` in `app/orchestrator.py`).
+- Each Customer, Competitor and Investor call has a 12-second timeout (`AGENT_TIMEOUT_SECONDS`). The Market agent gets 25 seconds (`MARKET_TIMEOUT_SECONDS`), which is more than its tiers need together. If it still times out or fails, the run uses the scenario defaults, not neutral values.
 - Agent output is checked for required keys. A timeout, exception or bad output is recorded as `agent_timeout:<agent>`, `agent_fail:<agent>` or `llm_parse_fail:<agent>`, and the previous state is kept for that step.
 - Every response includes `diagnostics.step_agent_modes`, showing which mode (`deterministic`, `adk`, `grok`, `free_market_intel`, `deterministic_defaults`) produced each value.
+- Every LLM call (Gemini via ADK, Grok, PRD extraction) is recorded with model, input/output tokens, latency and outcome (`ok`, `parse_fail`, `rate_limited`, `error:<type>`). `/simulate` returns the per-call list in `diagnostics.llm_calls` and a summary in `diagnostics.llm` (call count, outcomes, token totals, p50/p95 latency). Dollar cost is left out on purpose: it is computed by the eval harness from these token counts and a dated price table.
+- After 3 consecutive LLM failures the process stops calling the LLM and stays deterministic.
+- Cost guards: `/simulate/monte-carlo` is capped at 200 runs × 20 steps, and its perturbed runs never call an LLM. POST requests are rate-limited per IP (`RATE_LIMIT_PER_MINUTE`, default 30).
 
 ### Scoring
 
@@ -67,13 +71,17 @@ The weights sum to 1, so the score spans 0–100. Bands: **HIGH_POTENTIAL** ≥ 
 
 There are no measured accuracy, latency or cost figures yet. An eval harness is in progress: PRD extraction accuracy, behavioural consistency checks, fallback rate under fault injection, and latency/cost per run. Results will be published here with the script that reproduces them.
 
+### Prices across currencies
+
+Prices are entered in local currency and mapped to a 0–1 `price_index` against a per-region reference price (`REFERENCE_PRICE` in `app/utils.py`: ₹5,000, $60, €55). Twice the reference maps to 1.0. These reference points are modelling assumptions, not market data. They make ₹6,000 in India and $72 in the US mean the same thing to the agents.
+
 ## Known limitations
 
-- The deterministic agents are hand-tuned, not fitted to data. In deterministic mode, real runs currently land in the RISKY and MODERATE_POTENTIAL bands. Investor confidence rarely goes above about 0.55, so HIGH_POTENTIAL isn't reached by the simulation yet.
-- `price_index` is `price / 10000` regardless of currency.
-- The competitor's price response is applied to the simulated product price.
-- The market agent's free-source calls run one after another and can exceed the 12-second budget on slow networks. The run then falls back to neutral values.
+- The deterministic agents are hand-tuned, not fitted to data. In deterministic mode, across 5,760 input combinations, runs score 25–76: NOT_RECOMMENDED, RISKY and MODERATE_POTENTIAL all occur, but HIGH_POTENTIAL does not. Competition only rises step to step, and a strong product triggers an aggressive competitor response.
+- The competitor's price response is applied to the simulated product price, not tracked as a separate competitor price.
+- Python threads can't be killed, so an agent call that times out keeps running in the background until its own HTTP timeout ends it.
 - `/simulate/monte-carlo` perturbs market inputs by σ = 0.01, so its spread is small and reflects input noise only.
+- `/recommend` runs four price variants through the full loop, LLM included when it's enabled.
 
 ---
 
@@ -102,7 +110,7 @@ npm install
 npm run dev                         # http://localhost:5173
 ```
 
-Tests:
+Tests (no API keys or network needed; they also run in GitHub Actions on every push):
 
 ```bash
 python -m pytest tests
@@ -150,13 +158,15 @@ app/
   evaluation.py         0–100 score and status bands
   recommendation.py     Price-variant comparison
   adk_runtime.py        Gemini calls via Google ADK
+  llm_telemetry.py      Per-run record of every LLM call (tokens, latency, outcome)
+  prd_extractor.py      PRD -> simulation input (Gemini, heuristic fallback)
   grok_market.py        Grok (xAI) market analysis
   free_market_intel.py  News/Reddit/Wikipedia signals
   input_handler.py      Input validation and normalisation
   utils.py              Scenario defaults and helpers
 AI-Product-Sim/frontend/  React "War Room" dashboard
 docs/                   Scenario PRDs
-tests/                  API, diagnostics and scoring tests
+tests/                  API, diagnostics, scoring and reliability tests
 ```
 
 ## Resources

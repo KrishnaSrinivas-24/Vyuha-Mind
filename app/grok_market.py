@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any, Dict, Optional
 
 import httpx
 
+from app import llm_telemetry
 from app.utils import clamp
+
+GROK_TIMEOUT_SECONDS = float(os.getenv("GROK_TIMEOUT_SECONDS", "8"))
 
 
 def _extract_json(text: str) -> Optional[Dict[str, Any]]:
@@ -32,7 +36,7 @@ def _grok_api_key() -> str:
 
 def get_grok_market_analysis(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     api_key = _grok_api_key()
-    if not api_key:
+    if not api_key or llm_telemetry.llm_disabled():
         return None
 
     scenario = config["market"]["raw_scenario"]
@@ -63,8 +67,9 @@ def get_grok_market_analysis(config: Dict[str, Any]) -> Optional[Dict[str, Any]]
         "}"
     )
 
+    model = os.getenv("GROK_MODEL", "grok-3-latest")
     payload = {
-        "model": os.getenv("GROK_MODEL", "grok-3-latest"),
+        "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -73,8 +78,22 @@ def get_grok_market_analysis(config: Dict[str, Any]) -> Optional[Dict[str, Any]]
         "response_format": {"type": "json_object"},
     }
 
+    started = time.perf_counter()
+
+    def _log(outcome: str, usage: Optional[Dict[str, Any]] = None) -> None:
+        usage = usage or {}
+        llm_telemetry.record(
+            provider="xai",
+            model=model,
+            agent="market_analysis_grok",
+            latency_ms=(time.perf_counter() - started) * 1000.0,
+            outcome=outcome,
+            input_tokens=usage.get("prompt_tokens"),
+            output_tokens=usage.get("completion_tokens"),
+        )
+
     try:
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=GROK_TIMEOUT_SECONDS) as client:
             response = client.post(
                 "https://api.x.ai/v1/chat/completions",
                 headers={
@@ -85,16 +104,20 @@ def get_grok_market_analysis(config: Dict[str, Any]) -> Optional[Dict[str, Any]]
             )
             response.raise_for_status()
             data = response.json()
-    except Exception:
+    except Exception as exc:
+        _log(f"error:{type(exc).__name__}")
         return None
 
+    usage = data.get("usage") if isinstance(data, dict) else None
     try:
         content = data["choices"][0]["message"]["content"]
     except Exception:
+        _log("parse_fail", usage)
         return None
 
     parsed = _extract_json(content)
     if not parsed:
+        _log("parse_fail", usage)
         return None
 
     required_numeric = [
@@ -112,6 +135,7 @@ def get_grok_market_analysis(config: Dict[str, Any]) -> Optional[Dict[str, Any]]
         try:
             result[key] = clamp(float(parsed[key]))
         except Exception:
+            _log("parse_fail", usage)
             return None
 
     result["summary"] = str(parsed.get("summary", "")).strip() or "Grok market summary unavailable."
@@ -119,5 +143,6 @@ def get_grok_market_analysis(config: Dict[str, Any]) -> Optional[Dict[str, Any]]
     if not isinstance(key_events, list):
         key_events = []
     result["key_events"] = [str(x) for x in key_events][:5]
+    _log("ok", usage)
 
     return result

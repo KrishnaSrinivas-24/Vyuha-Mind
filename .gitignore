@@ -210,3 +210,5 @@ build/
 .vercel
 .netlify
 
+
+_to_delete/

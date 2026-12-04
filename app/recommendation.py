@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 
 from app.evaluation import evaluate
 from app.orchestrator import run_simulation_with_fixed_market
-from app.utils import clamp, safe_float
+from app.utils import clamp, price_to_index, safe_float
 
 
 def _normalize_recommend_config(
@@ -22,7 +22,9 @@ def _normalize_recommend_config(
     if raw_price <= 0:
         raw_price = 1999.0
 
-    price_index = clamp(safe_float(product.get("price_index", raw_price / 10000.0), raw_price / 10000.0))
+    region = str(market.get("region", cfg.get("region", "GLOBAL")))
+    default_index = price_to_index(raw_price, region)
+    price_index = clamp(safe_float(product.get("price_index", default_index), default_index))
     feature_score = clamp(safe_float(product.get("feature_score", market_context_values.get("feature_score", 0.5)), 0.5))
     price_sensitivity = clamp(
         safe_float(audience.get("price_sensitivity", market_context_values.get("price_sensitivity", 0.6)), 0.6)
@@ -78,7 +80,7 @@ def recommend(
         try:
             cfg = deepcopy(config)
             cfg["product"]["raw_price"] = round(price, 2)
-            cfg["product"]["price_index"] = min(1.0, max(0.0, price / 10000.0))
+            cfg["product"]["price_index"] = price_to_index(price, cfg["market"]["region"])
             state, history = run_simulation_with_fixed_market(cfg, market_context_values, num_steps)
             score = evaluate(state, history)["success_score"]
             results.append(
