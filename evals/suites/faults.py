@@ -5,9 +5,9 @@ inputs. A case passes for an input when the run completes, the failure shows up
 in the response (a warning, an execution mode or an LLM outcome), and, where
 the design says so, the score equals the fully deterministic score.
 
-LLM faults use the real ``AdkJsonAgentRunner`` with ADK's ``Runner`` replaced by
-a stub that raises or returns bad output, so the production error path runs
-without a network call or an API key.
+LLM faults use the real ``JsonAgentRunner`` with ``gemini_generate`` (the one
+network call) replaced by a stub that raises or returns bad output, so the
+production error path runs without a network call or an API key.
 """
 
 from __future__ import annotations
@@ -15,11 +15,10 @@ from __future__ import annotations
 import os
 import time
 from contextlib import ExitStack
-from types import SimpleNamespace
 from typing import Any, Callable, Dict, List
 from unittest.mock import patch
 
-import app.adk_runtime as adk_runtime
+import app.llm_runtime as llm_runtime
 import app.agents as agents
 import app.free_market_intel as fmi
 import app.orchestrator as orchestrator
@@ -40,37 +39,26 @@ def _simulate(raw: Dict[str, Any]) -> Dict[str, Any]:
     return sim
 
 
-class _StubRunner:
-    """Stands in for google.adk.Runner. ``behaviour`` decides what run_async does."""
-
-    behaviour = "raise"
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        pass
-
-    async def run_async(self, **kwargs: Any):
-        if self.behaviour == "raise":
+def stub_generate(behaviour: str) -> Callable[..., Any]:
+    """A stand-in for llm_runtime.gemini_generate. ``behaviour`` decides what it does."""
+    def generate(*_a: Any, **_k: Any):
+        if behaviour == "raise":
             raise RuntimeError("injected: model call failed")
-        if self.behaviour == "rate_limit":
+        if behaviour == "rate_limit":
             raise RuntimeError("429 RESOURCE_EXHAUSTED: injected quota error")
         # "bad_json": the model answers, but not with JSON.
-        part = SimpleNamespace(text="Sure! Here is my analysis of the market...")
-        yield SimpleNamespace(
-            usage_metadata=SimpleNamespace(prompt_token_count=120, candidates_token_count=15),
-            actions=None,
-            content=SimpleNamespace(parts=[part]),
-        )
+        return "Sure! Here is my analysis of the market...", 120, 15
+    return generate
 
 
 def _llm_runner(behaviour: str) -> Callable[[ExitStack], None]:
     def setup(stack: ExitStack) -> None:
-        if not adk_runtime.ADK_AVAILABLE:
-            raise RuntimeError("google-adk is not installed")
-        stack.enter_context(patch.dict(os.environ, {"ENABLE_ADK_AGENTS": "true", "GOOGLE_API_KEY": "injected-fake-key"}))
-        stub = type("Stub", (_StubRunner,), {"behaviour": behaviour})
-        stack.enter_context(patch.object(adk_runtime, "Runner", stub))
-        stack.enter_context(patch.object(adk_runtime, "RETRY_BACKOFF_SECONDS", 0.0))  # keep the suite fast
-        stack.enter_context(patch.object(agents, "_adk_runner", adk_runtime.AdkJsonAgentRunner()))
+        if not llm_runtime.GENAI_AVAILABLE:
+            raise RuntimeError("google-genai is not installed")
+        stack.enter_context(patch.dict(os.environ, {"ENABLE_LLM_AGENTS": "true", "GOOGLE_API_KEY": "injected-fake-key"}))
+        stack.enter_context(patch.object(llm_runtime, "gemini_generate", stub_generate(behaviour)))
+        stack.enter_context(patch.object(llm_runtime, "RETRY_BACKOFF_SECONDS", 0.0))  # keep the suite fast
+        stack.enter_context(patch.object(agents, "_llm_runner", llm_runtime.JsonAgentRunner()))
     return setup
 
 
@@ -156,8 +144,8 @@ CASES: Dict[str, Any] = {
 def run(mode: str, n_inputs: int) -> Dict[str, Any]:
     inputs = grid(limit=n_inputs)
     baseline = {}
-    with patch.dict(os.environ, {"ENABLE_ADK_AGENTS": "false", "DISABLE_LIVE_MARKET_SOURCES": "true"}), \
-            patch.object(agents, "_adk_runner", adk_runtime.AdkJsonAgentRunner()):
+    with patch.dict(os.environ, {"ENABLE_LLM_AGENTS": "false", "DISABLE_LIVE_MARKET_SOURCES": "true"}), \
+            patch.object(agents, "_llm_runner", llm_runtime.JsonAgentRunner()):
         for i, raw in enumerate(inputs):
             baseline[i] = _simulate(raw)["_score"]
 
@@ -170,7 +158,7 @@ def run(mode: str, n_inputs: int) -> Dict[str, Any]:
         with ExitStack() as stack:
             try:
                 setup(stack)
-            except Exception as exc:  # e.g. ADK not installed
+            except Exception as exc:  # e.g. google-genai not installed
                 results[name] = {"skipped": str(exc)}
                 continue
             for i, raw in enumerate(inputs):

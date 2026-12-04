@@ -6,28 +6,28 @@ Four specialized AI agents that model different market participants:
 1. **Market Analysis Agent** — Analyzes geopolitical events and market trends
    - Input: Market scenario, product, region, pricing strategy
    - Output: Market metrics (volatility, demand shift, supply disruption, etc.)
-   - Execution: Free sources (News/Reddit RSS, Wikipedia) → Grok → Gemini via ADK → Scenario defaults
+   - Execution: Free sources (News/Reddit RSS, Wikipedia) → Grok → Gemini or a local model → Scenario defaults
 
 2. **Customer Agent** — Models customer behavior and purchasing decisions
    - Input: Current state, product features, price, market conditions
    - Output: Demand signal, sentiment, price verdict, reasoning
-   - Execution: Deterministic formula + optional Gemini (ADK) adjustment
+   - Execution: Deterministic formula + optional LLM adjustment (Gemini or Ollama)
 
 3. **Competitor Agent** — Models competitive response and market positioning
    - Input: Market threat level, product demand, current strategy
    - Output: Competitive action, price adjustment, strategy, reasoning
-   - Execution: Deterministic threat model + optional Gemini (ADK) adjustment
+   - Execution: Deterministic threat model + optional LLM adjustment (Gemini or Ollama)
 
 4. **Investor Agent** — Evaluates investment viability and risk
    - Input: Growth signals, risk factors, market conditions
    - Output: Confidence score, risk level, investment verdict, warnings
-   - Execution: Deterministic scoring + optional Gemini (ADK) adjustment
+   - Execution: Deterministic scoring + optional LLM adjustment (Gemini or Ollama)
 
 Fallback Strategy:
 - All agents have deterministic baseline logic
-- Optional, bounded LLM adjustment via Gemini (Google ADK)
+- Optional, bounded LLM adjustment (Gemini via google-genai, or a local Ollama model)
 - Agent failure doesn't halt simulation (fallback values returned)
-- Transparent execution mode tracking (deterministic vs. adk)
+- Transparent execution mode tracking (deterministic vs. llm)
 """
 
 from __future__ import annotations
@@ -35,13 +35,13 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Dict
 
-from app.adk_runtime import AdkJsonAgentRunner
+from app.llm_runtime import JsonAgentRunner
 from app.free_market_intel import fetch_free_market_intel
 from app.grok_market import get_grok_market_analysis
 from app.utils import SCENARIO_DEFAULTS, clamp
 
 
-_adk_runner = AdkJsonAgentRunner()
+_llm_runner = JsonAgentRunner()
 
 
 def _apply_market_context_adjustments(
@@ -156,7 +156,7 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
     Cascading fallback strategy ensures market analysis always succeeds:
     1. Free market intel (Google News RSS, Reddit RSS, Wikipedia, pytrends)
     2. Grok (xAI API), if GROK_API_KEY is set
-    3. Gemini via Google ADK, if ENABLE_ADK_AGENTS=true
+    3. The LLM (Gemini or Ollama), if ENABLE_LLM_AGENTS=true
     4. Scenario defaults as the final fallback
     
     This ensures simulation never fails due to API unavailability while
@@ -171,12 +171,12 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
                          market_volatility, price_sensitivity, market_pressure,
                          consumer_stress, etc. (all in [0,1] range)
         - Reasoning: summary (str), key_events (list), sources_used (list)
-        - Metadata: execution_mode (grok/free_market_intel/adk/deterministic_defaults)
+        - Metadata: execution_mode (grok/free_market_intel/llm/deterministic_defaults)
         
     Execution Modes:
         - "grok": Live X/Twitter analysis via Grok API
         - "free_market_intel": RSS, Reddit, Wikipedia aggregation
-        - "adk": LLM-generated analysis via Google Gemini
+        - "llm": LLM-generated analysis (Gemini or Ollama)
         - "deterministic_defaults": Hard-coded scenario defaults
         
     Example:
@@ -251,7 +251,7 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
             "execution_mode": "grok",
         }
 
-    adk_output = _adk_runner.run_json_agent(
+    llm_output = _llm_runner.run_json_agent(
         name="market_analysis_agent",
         instruction=(
             "You are a market analysis agent. Return strict JSON only with numeric"
@@ -292,7 +292,7 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
         },
     )
 
-    if adk_output:
+    if llm_output:
         for key in [
             "fuel_price_index",
             "supply_disruption",
@@ -305,8 +305,8 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
             "tech_maturity",
             "sentiment_hype",
         ]:
-            if key in adk_output:
-                defaults[key] = clamp(float(adk_output[key]))
+            if key in llm_output:
+                defaults[key] = clamp(float(llm_output[key]))
         defaults = _apply_market_context_adjustments(
             defaults,
             scenario_tag=scenario_tag,
@@ -314,18 +314,18 @@ def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
             region=region,
             strategy=strategy,
         )
-        summary = str(adk_output.get("summary", "")).strip() or (
+        summary = str(llm_output.get("summary", "")).strip() or (
             f"Scenario '{scenario_tag}' is active for region {region}."
         )
-        key_events = adk_output.get("key_events", [])
+        key_events = llm_output.get("key_events", [])
         if not isinstance(key_events, list):
             key_events = []
         return {
             **defaults,
             "summary": summary,
             "key_events": [str(x) for x in key_events][:5],
-            "sources_used": ["adk"],
-            "execution_mode": "adk",
+            "sources_used": ["llm"],
+            "execution_mode": "llm",
         }
 
     return scenario_market_defaults(config)
@@ -337,7 +337,7 @@ def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, A
     
     Combines deterministic behavioral model with optional LLM enhancement:
     - Deterministic: Formula-based demand calculation from market factors
-    - LLM adjustment: Gemini (ADK) proposes a bounded demand adjustment and reasoning
+    - LLM adjustment: the LLM proposes a bounded demand adjustment and reasoning
     
     Demand Factors:
     - Price pressure (negative): Higher prices reduce demand
@@ -358,7 +358,7 @@ def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, A
         - price_verdict: Price perception ("too_expensive", "fair",
                         "good_value", "excellent_value")
         - reasoning: Explanation of customer reaction
-        - execution_mode: "deterministic" or "adk" (if LLM enhanced)
+        - execution_mode: "deterministic" or "llm" (if LLM enhanced)
         
     Example:
         >>> result = customer_agent(state, config)
@@ -376,7 +376,7 @@ def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, A
     # deterministic baseline delta
     llm_delta = clamp((0.5 - price_pressure) * 0.2 + (market_boost - 0.3) * 0.2, -0.3, 0.3)
 
-    adk_output = _adk_runner.run_json_agent(
+    llm_output = _llm_runner.run_json_agent(
         name="customer_agent",
         instruction=(
             "You are a customer behavior agent. Return strict JSON with demand_adjustment,"
@@ -403,8 +403,8 @@ def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, A
             "required": ["demand_adjustment", "sentiment", "price_verdict", "reasoning"],
         },
     )
-    if adk_output and "demand_adjustment" in adk_output:
-        llm_delta = clamp(float(adk_output["demand_adjustment"]), -0.3, 0.3)
+    if llm_output and "demand_adjustment" in llm_output:
+        llm_delta = clamp(float(llm_output["demand_adjustment"]), -0.3, 0.3)
 
     blended = clamp(0.6 * formula_demand + 0.4 * clamp(formula_demand + llm_delta))
 
@@ -427,15 +427,15 @@ def customer_agent(state: Dict[str, Any], config: Dict[str, Any]) -> Dict[str, A
         "based on current stress, value, and market shift."
     )
     execution_mode = "deterministic"
-    if adk_output:
-        execution_mode = "adk"
-        sentiment = str(adk_output.get("sentiment", sentiment)).lower()
+    if llm_output:
+        execution_mode = "llm"
+        sentiment = str(llm_output.get("sentiment", sentiment)).lower()
         if sentiment not in {"very_positive", "positive", "neutral", "negative", "very_negative"}:
             sentiment = "neutral"
-        price_verdict = str(adk_output.get("price_verdict", price_verdict)).lower()
+        price_verdict = str(llm_output.get("price_verdict", price_verdict)).lower()
         if price_verdict not in {"too_expensive", "fair", "good_value", "excellent_value"}:
             price_verdict = "fair"
-        reasoning = str(adk_output.get("reasoning", reasoning)).strip() or reasoning
+        reasoning = str(llm_output.get("reasoning", reasoning)).strip() or reasoning
 
     return {
         "demand": blended,
@@ -481,7 +481,7 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
         - competitor_action: Action taken ("price_cut", "feature_launch",
                             "marketing_push", "none")
         - competitor_reasoning: Explanation of competitive response
-        - execution_mode: "deterministic" or "adk" (if LLM enhanced)
+        - execution_mode: "deterministic" or "llm" (if LLM enhanced)
         
     Price Constraints:
         - Min price floor: 40% of product's base price (prevents irrational pricing)
@@ -507,7 +507,7 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
         if state["supply_disruption"] > 0.6:
             competition_delta *= 0.75
 
-    adk_output = _adk_runner.run_json_agent(
+    llm_output = _llm_runner.run_json_agent(
         name="competitor_agent",
         instruction=(
             "You are a competitor strategy agent. Return strict JSON for strategy,"
@@ -537,13 +537,13 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
             ],
         },
     )
-    if adk_output:
-        strategy = str(adk_output.get("strategy", strategy)).lower()
+    if llm_output:
+        strategy = str(llm_output.get("strategy", strategy)).lower()
         if strategy not in {"aggressive", "reactive", "monitoring", "ignore"}:
             strategy = "reactive"
-        competition_delta = clamp(float(adk_output.get("competition_delta", competition_delta)), -0.1, 0.35)
-        price_cut_pct = clamp(float(adk_output.get("price_adjustment_pct", price_cut_pct)), 0.0, 0.2)
-        action = str(adk_output.get("action", action)).lower()
+        competition_delta = clamp(float(llm_output.get("competition_delta", competition_delta)), -0.1, 0.35)
+        price_cut_pct = clamp(float(llm_output.get("price_adjustment_pct", price_cut_pct)), 0.0, 0.2)
+        action = str(llm_output.get("action", action)).lower()
         if action not in {"price_cut", "feature_launch", "marketing_push", "none"}:
             action = "none"
 
@@ -558,9 +558,9 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
 
     competitor_reasoning = f"Threat {threat:.2f} triggered {strategy} response."
     execution_mode = "deterministic"
-    if adk_output:
-        execution_mode = "adk"
-        competitor_reasoning = str(adk_output.get("reasoning", competitor_reasoning)).strip() or competitor_reasoning
+    if llm_output:
+        execution_mode = "llm"
+        competitor_reasoning = str(llm_output.get("reasoning", competitor_reasoning)).strip() or competitor_reasoning
 
     return {
         "strategy": strategy,
@@ -609,7 +609,7 @@ def investor_agent(state: Dict[str, Any], step: int) -> Dict[str, Any]:
         - verdict: Investment recommendation ("buy", "hold", "avoid")
         - risk_flags: List of risk factors identified
         - reasoning: Explanation of investment thesis
-        - execution_mode: "deterministic" or "adk" (if LLM enhanced)
+        - execution_mode: "deterministic" or "llm" (if LLM enhanced)
         
     Example:
         >>> result = investor_agent(state, step=2)
@@ -627,7 +627,7 @@ def investor_agent(state: Dict[str, Any], step: int) -> Dict[str, Any]:
     confidence = clamp(confidence + ((state["demand"] - 0.5) * 0.1))
     risk = clamp(risk + ((state["market_volatility"] - 0.5) * 0.05))
 
-    adk_output = _adk_runner.run_json_agent(
+    llm_output = _llm_runner.run_json_agent(
         name="investor_agent",
         instruction=(
             "You are an investor evaluation agent. Return strict JSON with confidence_adjustment,"
@@ -656,9 +656,9 @@ def investor_agent(state: Dict[str, Any], step: int) -> Dict[str, Any]:
             ],
         },
     )
-    if adk_output:
-        confidence = clamp(confidence + clamp(float(adk_output.get("confidence_adjustment", 0.0)), -0.2, 0.2))
-        risk = clamp(risk + clamp(float(adk_output.get("risk_adjustment", 0.0)), -0.1, 0.2))
+    if llm_output:
+        confidence = clamp(confidence + clamp(float(llm_output.get("confidence_adjustment", 0.0)), -0.2, 0.2))
+        risk = clamp(risk + clamp(float(llm_output.get("risk_adjustment", 0.0)), -0.1, 0.2))
 
     if confidence > 0.7:
         verdict = "buy"
@@ -677,15 +677,15 @@ def investor_agent(state: Dict[str, Any], step: int) -> Dict[str, Any]:
 
     reasoning = "Investor view combines growth signal, risk load, and pricing quality."
     execution_mode = "deterministic"
-    if adk_output:
-        execution_mode = "adk"
-        verdict = str(adk_output.get("verdict", verdict)).lower()
+    if llm_output:
+        execution_mode = "llm"
+        verdict = str(llm_output.get("verdict", verdict)).lower()
         if verdict not in {"strong_buy", "buy", "hold", "sell", "avoid"}:
             verdict = "hold"
-        rf = adk_output.get("risk_flags", risk_flags)
+        rf = llm_output.get("risk_flags", risk_flags)
         if isinstance(rf, list):
             risk_flags = [str(x) for x in rf][:5]
-        reasoning = str(adk_output.get("reasoning", reasoning)).strip() or reasoning
+        reasoning = str(llm_output.get("reasoning", reasoning)).strip() or reasoning
 
     return {
         "confidence": confidence,

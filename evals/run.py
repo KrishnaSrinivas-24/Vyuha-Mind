@@ -36,7 +36,7 @@ def _configure(mode: str, live_sources: bool) -> None:
     os.environ["DISABLE_LIVE_MARKET_SOURCES"] = "false" if live_sources else "true"
     os.environ["RATE_LIMIT_PER_MINUTE"] = "0"
     if mode == "deterministic":
-        os.environ["ENABLE_ADK_AGENTS"] = "false"
+        os.environ["ENABLE_LLM_AGENTS"] = "false"
         os.environ["GROK_API_KEY"] = ""
         os.environ.pop("GOOGLE_API_KEY", None)
         os.environ.pop("GEMINI_API_KEY", None)
@@ -47,7 +47,7 @@ def _configure(mode: str, live_sources: bool) -> None:
             os.environ.setdefault("MARKET_TIMEOUT_SECONDS", "90")
         elif not (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")):
             sys.exit("LLM mode needs GOOGLE_API_KEY (or GEMINI_API_KEY) in the environment or .env")
-        os.environ["ENABLE_ADK_AGENTS"] = "true"
+        os.environ["ENABLE_LLM_AGENTS"] = "true"
 
 
 def _git_commit() -> str:
@@ -94,7 +94,7 @@ def main() -> None:
     # loop and asyncio logs "Event loop is closed" at ERROR. Harmless; hide it.
     logging.getLogger("asyncio").setLevel(logging.CRITICAL)
 
-    from app.adk_runtime import active_model, llm_provider
+    from app.llm_runtime import active_model, llm_provider
     from evals.suites import consistency, faults, latency, prd_extraction
 
     # LLM calls cost money and time, so LLM mode uses smaller samples by default.

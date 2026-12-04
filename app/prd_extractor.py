@@ -13,7 +13,7 @@ import time
 from typing import Any, Dict, Optional
 
 from app import llm_telemetry
-from app.adk_runtime import (
+from app.llm_runtime import (
     RETRY_BACKOFF_SECONDS,
     _classify_error,
     _is_transient,

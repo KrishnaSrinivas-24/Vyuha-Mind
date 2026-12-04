@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 from uuid import uuid4
 
-# Load .env before importing app modules: they read ENABLE_ADK_AGENTS, GEMINI_MODEL
+# Load .env before importing app modules: they read ENABLE_LLM_AGENTS, GEMINI_MODEL
 # and API keys at import time.
 try:
     from dotenv import load_dotenv

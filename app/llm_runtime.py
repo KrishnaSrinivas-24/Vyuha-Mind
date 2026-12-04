@@ -1,36 +1,37 @@
-"""Gemini calls through Google ADK, with bounded failure handling and telemetry.
+"""LLM calls for the agents (Gemini or a local Ollama model), with bounded failure handling and telemetry.
 
-Every call goes through ``AdkJsonAgentRunner.run_json_agent``, which records
+Gemini is called through the google-genai SDK with a JSON schema for the reply.
+(Google ADK was used until Dec 2026; it was dropped because it pulled ~450 MB
+of unused Google Cloud clients into the deploy bundle and these calls are
+single-turn JSON requests that need no agent framework.)
+
+Every call goes through ``JsonAgentRunner.run_json_agent``, which records
 model, token usage, latency and outcome via ``app.llm_telemetry``. Any failure
 returns ``None`` so the calling agent falls back to its deterministic value.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
 import time
 import urllib.request
 from typing import Any, Dict, Optional, Tuple
-from uuid import uuid4
 
 from app import llm_telemetry
 
 logger = logging.getLogger(__name__)
 
-ADK_AVAILABLE = False
+GENAI_AVAILABLE = False
 
 try:
-    from google.adk import Runner
-    from google.adk.agents import LlmAgent
-    from google.adk.sessions import InMemorySessionService
+    from google import genai
     from google.genai import types
 
-    ADK_AVAILABLE = True
+    GENAI_AVAILABLE = True
 except Exception:  # pragma: no cover - depends on optional install
-    ADK_AVAILABLE = False
+    GENAI_AVAILABLE = False
 
 # Current stable, low-cost Gemini model. Override with GEMINI_MODEL.
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
@@ -52,7 +53,7 @@ def gemini_api_key() -> Optional[str]:
     """One key, read from GOOGLE_API_KEY or GEMINI_API_KEY. No key pools or rotation."""
     key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
     if key and not os.getenv("GOOGLE_API_KEY"):
-        os.environ["GOOGLE_API_KEY"] = key  # google-genai / ADK read GOOGLE_API_KEY
+        os.environ["GOOGLE_API_KEY"] = key  # google-genai reads GOOGLE_API_KEY
     return key
 
 
@@ -61,7 +62,7 @@ def gemini_model() -> str:
 
 
 def llm_provider() -> str:
-    """Which LLM backs the agents: "gemini" (default, via Google ADK) or "ollama" (local)."""
+    """Which LLM backs the agents: "gemini" (default, via google-genai) or "ollama" (local)."""
     return (os.getenv("LLM_PROVIDER") or "gemini").strip().lower()
 
 
@@ -73,13 +74,18 @@ def active_model() -> str:
     return ollama_model() if llm_provider() == "ollama" else gemini_model()
 
 
-def adk_is_enabled() -> bool:
-    """True when agent LLM calls are switched on and the chosen provider is usable."""
-    if not _as_bool(os.getenv("ENABLE_ADK_AGENTS", "false")):
+def llm_agents_enabled() -> bool:
+    """True when agent LLM calls are switched on and the chosen provider is usable.
+
+    ENABLE_LLM_AGENTS switches them on; ENABLE_ADK_AGENTS is still read so
+    existing .env files and deploy settings keep working.
+    """
+    flag = os.getenv("ENABLE_LLM_AGENTS") or os.getenv("ENABLE_ADK_AGENTS") or "false"
+    if not _as_bool(flag):
         return False
     if llm_provider() == "ollama":
         return True  # a local server: no key; a connection error falls back like any failure
-    if not ADK_AVAILABLE:
+    if not GENAI_AVAILABLE:
         return False
     return bool(gemini_api_key())
 
@@ -124,13 +130,6 @@ def _extract_json_text(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _usage(event: Any) -> tuple[Optional[int], Optional[int]]:
-    meta = getattr(event, "usage_metadata", None)
-    if meta is None:
-        return None, None
-    return getattr(meta, "prompt_token_count", None), getattr(meta, "candidates_token_count", None)
-
-
 def _is_transient(outcome: str) -> bool:
     return outcome == "rate_limited" or outcome == "server_error"
 
@@ -144,16 +143,36 @@ def _classify_error(exc: Exception) -> str:
     return f"error:{type(exc).__name__}"
 
 
-class AdkJsonAgentRunner:
+def gemini_generate(
+    model: str, system: str, prompt: str, schema: Optional[Dict[str, Any]] = None, max_tokens: int = 512
+) -> Tuple[str, Optional[int], Optional[int]]:
+    """One Gemini call at temperature 0. Returns (text, input tokens, output tokens).
+
+    With ``schema``, Gemini is asked for JSON that follows it. Raises on API errors.
+    """
+    client = genai.Client(api_key=gemini_api_key())
+    config = types.GenerateContentConfig(
+        system_instruction=system,
+        temperature=0.0,
+        max_output_tokens=max_tokens,
+        response_mime_type="application/json",
+        response_json_schema=schema,
+    )
+    response = client.models.generate_content(model=model, contents=prompt, config=config)
+    usage = getattr(response, "usage_metadata", None)
+    return (
+        response.text or "",
+        getattr(usage, "prompt_token_count", None),
+        getattr(usage, "candidates_token_count", None),
+    )
+
+
+class JsonAgentRunner:
     def __init__(self) -> None:
-        self._enabled = adk_is_enabled()
+        self._enabled = llm_agents_enabled()
         self._provider = llm_provider()
         self._model = active_model()
-        self._telemetry_name = "ollama" if self._provider == "ollama" else "gemini-adk"
-        self._app_name = "vyuha-mind-simulator"
-        self._session_service = (
-            InMemorySessionService() if self._enabled and self._provider != "ollama" else None
-        )
+        self._telemetry_name = "ollama" if self._provider == "ollama" else "gemini"
         self._consecutive_failures = 0
         self._breaker_open_until = 0.0
 
@@ -178,8 +197,6 @@ class AdkJsonAgentRunner:
         output_schema: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
         if not self._enabled or llm_telemetry.llm_disabled():
-            return None
-        if self._provider != "ollama" and not self._session_service:
             return None
         if self.breaker_open:
             # Recorded so a run shows which agents fell back and why.
@@ -215,57 +232,11 @@ class AdkJsonAgentRunner:
                     self._breaker_open_until = time.monotonic() + BREAKER_COOLDOWN_SECONDS
             return result
 
-        session_id = str(uuid4())
-        user_id = "sim-user"
         usage = {"in": None, "out": None}
 
-        async def _invoke() -> Optional[Dict[str, Any]]:
-            agent = LlmAgent(
-                name=name,
-                model=self._model,
-                instruction=instruction,
-                output_schema=output_schema,
-                output_key="result",
-            )
-            runner = Runner(app_name=self._app_name, agent=agent, session_service=self._session_service)
-            await self._session_service.create_session(app_name=self._app_name, user_id=user_id, session_id=session_id)
-            message = types.Content(role="user", parts=[types.Part(text=prompt)])
-            latest_text = ""
-            result: Optional[Dict[str, Any]] = None
-            try:
-                # run_async raises model errors here, unlike the sync Runner.run,
-                # which swallows them in a background thread.
-                async for event in runner.run_async(user_id=user_id, session_id=session_id, new_message=message):
-                    ev_in, ev_out = _usage(event)
-                    if ev_in is not None:
-                        usage["in"] = (usage["in"] or 0) + ev_in
-                    if ev_out is not None:
-                        usage["out"] = (usage["out"] or 0) + ev_out
-                    state_delta: Any = {}
-                    if getattr(event, "actions", None):
-                        state_delta = getattr(event.actions, "state_delta", None) or {}
-                    if result is None and isinstance(state_delta, dict) and "result" in state_delta:
-                        raw = state_delta["result"]
-                        if isinstance(raw, dict):
-                            result = raw
-                        elif isinstance(raw, str):
-                            result = _extract_json_text(raw)
-                    content = getattr(event, "content", None)
-                    if content and getattr(content, "parts", None):
-                        for part in content.parts:
-                            text = getattr(part, "text", None)
-                            if text:
-                                latest_text = text
-            finally:
-                try:
-                    await self._session_service.delete_session(
-                        app_name=self._app_name, user_id=user_id, session_id=session_id
-                    )
-                except Exception:
-                    pass
-            if result is None and latest_text:
-                result = _extract_json_text(latest_text)
-            return result
+        def _invoke_gemini() -> Optional[Dict[str, Any]]:
+            text, usage["in"], usage["out"] = gemini_generate(self._model, instruction, prompt, output_schema)
+            return _extract_json_text(text)
 
         def _invoke_ollama() -> Optional[Dict[str, Any]]:
             text, usage["in"], usage["out"] = ollama_chat(
@@ -275,9 +246,7 @@ class AdkJsonAgentRunner:
 
         for attempt in range(2):
             try:
-                # Agent calls run in worker threads (see orchestrator._run_with_timeout),
-                # which have no event loop of their own.
-                result = _invoke_ollama() if self._provider == "ollama" else asyncio.run(_invoke())
+                result = _invoke_ollama() if self._provider == "ollama" else _invoke_gemini()
             except Exception as exc:
                 in_tokens, out_tokens = usage["in"], usage["out"]
                 outcome = _classify_error(exc)

@@ -4,20 +4,16 @@ import os
 import unittest
 from unittest.mock import patch
 
-import app.adk_runtime as adk_runtime
+import app.llm_runtime as llm_runtime
 from app import llm_telemetry
-from evals.suites.faults import _StubRunner
+from evals.suites.faults import stub_generate
 
 
-class _FailingRunner(_StubRunner):
-    behaviour = "raise"
-
-
-@unittest.skipUnless(adk_runtime.ADK_AVAILABLE, "google-adk is not installed")
+@unittest.skipUnless(llm_runtime.GENAI_AVAILABLE, "google-genai is not installed")
 class CircuitBreakerTests(unittest.TestCase):
     def _runner(self):
-        with patch.dict(os.environ, {"ENABLE_ADK_AGENTS": "true", "GOOGLE_API_KEY": "fake-key"}):
-            return adk_runtime.AdkJsonAgentRunner()
+        with patch.dict(os.environ, {"ENABLE_LLM_AGENTS": "true", "GOOGLE_API_KEY": "fake-key"}):
+            return llm_runtime.JsonAgentRunner()
 
     def _call(self, runner):
         return runner.run_json_agent(name="t", instruction="i", prompt="p", output_schema={"type": "object"})
@@ -25,47 +21,45 @@ class CircuitBreakerTests(unittest.TestCase):
     def test_breaker_opens_then_recovers_after_cooldown(self):
         runner = self._runner()
         clock = [1000.0]
-        with patch.object(adk_runtime, "Runner", _FailingRunner), \
-                patch.object(adk_runtime.time, "monotonic", lambda: clock[0]):
+        with patch.object(llm_runtime, "gemini_generate", stub_generate("raise")), \
+                patch.object(llm_runtime.time, "monotonic", lambda: clock[0]):
             token = llm_telemetry.start_run()
-            for _ in range(adk_runtime.MAX_CONSECUTIVE_FAILURES):
+            for _ in range(llm_runtime.MAX_CONSECUTIVE_FAILURES):
                 self.assertIsNone(self._call(runner))
             self.assertTrue(runner.breaker_open)
             self.assertIsNone(self._call(runner))  # skipped, not sent
-            clock[0] += adk_runtime.BREAKER_COOLDOWN_SECONDS + 1
+            clock[0] += llm_runtime.BREAKER_COOLDOWN_SECONDS + 1
             self.assertFalse(runner.breaker_open)
             self.assertTrue(runner.enabled)  # never permanently disabled
             self._call(runner)  # trial call is sent again
             calls = llm_telemetry.end_run(token)
         outcomes = [c["outcome"] for c in calls]
         self.assertEqual(outcomes.count("skipped_breaker_open"), 1)
-        self.assertEqual(len(outcomes), adk_runtime.MAX_CONSECUTIVE_FAILURES + 2)
+        self.assertEqual(len(outcomes), llm_runtime.MAX_CONSECUTIVE_FAILURES + 2)
         summary = llm_telemetry.summarize(calls)
-        self.assertEqual(summary["calls"], adk_runtime.MAX_CONSECUTIVE_FAILURES + 1)
+        self.assertEqual(summary["calls"], llm_runtime.MAX_CONSECUTIVE_FAILURES + 1)
         self.assertEqual(summary["outcomes"]["skipped_breaker_open"], 1)
 
 
-class _FlakyRunner(_StubRunner):
+def _flaky():
     """429 on the first call, a JSON answer on the second."""
-    calls = 0
+    calls = []
 
-    async def run_async(self, **kwargs):
-        type(self).calls += 1
-        if type(self).calls == 1:
+    def generate(*_a, **_k):
+        calls.append(1)
+        if len(calls) == 1:
             raise RuntimeError("429 RESOURCE_EXHAUSTED: injected quota error")
-        from types import SimpleNamespace
-        yield SimpleNamespace(usage_metadata=None, actions=None,
-                              content=SimpleNamespace(parts=[SimpleNamespace(text='{"ok": 1}')]))
+        return '{"ok": 1}', None, None
+    return generate
 
 
-@unittest.skipUnless(adk_runtime.ADK_AVAILABLE, "google-adk is not installed")
+@unittest.skipUnless(llm_runtime.GENAI_AVAILABLE, "google-genai is not installed")
 class RetryTests(unittest.TestCase):
     def test_rate_limit_is_retried_once(self):
-        with patch.dict(os.environ, {"ENABLE_ADK_AGENTS": "true", "GOOGLE_API_KEY": "fake-key"}):
-            runner = adk_runtime.AdkJsonAgentRunner()
-        _FlakyRunner.calls = 0
-        with patch.object(adk_runtime, "Runner", _FlakyRunner), \
-                patch.object(adk_runtime, "RETRY_BACKOFF_SECONDS", 0.0):
+        with patch.dict(os.environ, {"ENABLE_LLM_AGENTS": "true", "GOOGLE_API_KEY": "fake-key"}):
+            runner = llm_runtime.JsonAgentRunner()
+        with patch.object(llm_runtime, "gemini_generate", _flaky()), \
+                patch.object(llm_runtime, "RETRY_BACKOFF_SECONDS", 0.0):
             token = llm_telemetry.start_run()
             out = runner.run_json_agent(name="t", instruction="i", prompt="p", output_schema={"type": "object"})
             calls = llm_telemetry.end_run(token)

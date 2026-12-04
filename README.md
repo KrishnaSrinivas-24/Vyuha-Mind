@@ -7,7 +7,7 @@
 
 Vyuha-Mind stress-tests a product launch against a market scenario (for example, an LPG supply crisis in India) and returns a 0–100 viability score with a status band, per-step agent reasoning and a pricing recommendation.
 
-Four agents (Market, Customer, Competitor, Investor) take turns updating a shared market state over several steps. Each agent is a **deterministic model with an optional, bounded LLM adjustment**: Gemini via [Google ADK](https://google.github.io/adk-docs/) (default model `gemini-3.5-flash-lite`) can nudge an agent's numbers within fixed limits, and every LLM failure falls back to the deterministic value. That way a run always completes and stays explainable.
+Four agents (Market, Customer, Competitor, Investor) take turns updating a shared market state over several steps. Each agent is a **deterministic model with an optional, bounded LLM adjustment**: Gemini through the [google-genai SDK](https://github.com/googleapis/python-genai) (default model `gemini-3.5-flash-lite`), or a local Ollama model, can nudge an agent's numbers within fixed limits, and every LLM failure falls back to the deterministic value. That way a run always completes and stays explainable.
 
 > Built during a hackathon in March 2026 as a team project.
 
@@ -23,7 +23,7 @@ Market Analysis agent ── tries, in order:
   │   1. Free sources, fetched in parallel (4 s each): Google News RSS, Reddit RSS,
   │      Wikipedia pageviews, pytrends if installed
   │   2. Grok (xAI API, 8 s), if GROK_API_KEY is set
-  │   3. Gemini via Google ADK, if ENABLE_ADK_AGENTS=true
+  │   3. The LLM (Gemini or Ollama), if ENABLE_LLM_AGENTS=true
   │   4. Scenario defaults (hand-set values per scenario, adjusted for region and pricing strategy)
   ▼
 Simulation loop, up to N steps (agents run one after another each step):
@@ -38,23 +38,25 @@ Recommendation → re-runs the loop at −20%, −10%, +0%, +10% price against t
 
 ### What the LLM does (and doesn't do)
 
-| Agent | Deterministic core | LLM role when `ENABLE_ADK_AGENTS=true` | Bound |
+| Agent | Deterministic core | LLM role when `ENABLE_LLM_AGENTS=true` | Bound |
 |---|---|---|---|
 | Market | Scenario defaults + region/strategy adjustments | Sets market variables if free sources and Grok both fail | Values clamped to [0, 1] |
 | Customer | Demand formula from price pressure, market shift, features, competition | Proposes a demand adjustment, sentiment and reasoning | Adjustment clamped to ±0.3, blended 60/40 with the formula |
 | Competitor | Threat model (demand × 0.6 + volatility × 0.4) → strategy tier | Proposes strategy, competition delta and price cut | Competition delta ≤ 0.35, price cut ≤ 20%, price floor 40% |
 | Investor | Growth, profit and risk signals → confidence | Proposes confidence and risk adjustments, verdict, risk flags | Confidence ±0.2, risk −0.1 to +0.2 |
 
-With `ENABLE_ADK_AGENTS=false` (the default), the Customer, Competitor and Investor agents run fully deterministically.
+With `ENABLE_LLM_AGENTS=false` (the default; the older name `ENABLE_ADK_AGENTS` still works), the Customer, Competitor and Investor agents run fully deterministically.
 
-**Choosing the LLM.** `LLM_PROVIDER=gemini` (default) uses Gemini through Google ADK and needs `GOOGLE_API_KEY`. `LLM_PROVIDER=ollama` sends the same prompts and JSON schemas to a local [Ollama](https://ollama.com) server instead (`OLLAMA_URL`, default `http://localhost:11434`; `OLLAMA_MODEL`, default `gemma4:e2b`): no key, no rate limits, no per-token cost. Same bounds, same fallbacks, same telemetry.
+Earlier versions used Google ADK for these calls. It was removed in December 2026: each call is a single JSON request that needs no agent framework, and ADK's Google Cloud dependencies pushed the deploy bundle to 603 MB, over Vercel's 500 MB function limit. Without it the dependencies install to about 150 MB.
+
+**Choosing the LLM.** `LLM_PROVIDER=gemini` (default) calls Gemini through google-genai, asking for JSON that follows each agent's schema, and needs `GOOGLE_API_KEY`. `LLM_PROVIDER=ollama` sends the same prompts and JSON schemas to a local [Ollama](https://ollama.com) server instead (`OLLAMA_URL`, default `http://localhost:11434`; `OLLAMA_MODEL`, default `gemma4:e2b`): no key, no rate limits, no per-token cost. Same bounds, same fallbacks, same telemetry.
 
 ### Reliability
 
 - Each Customer, Competitor and Investor call has a 12-second timeout (`AGENT_TIMEOUT_SECONDS`). The Market agent gets 25 seconds (`MARKET_TIMEOUT_SECONDS`), which is more than its tiers need together. If it still times out or fails, the run uses the scenario defaults, not neutral values.
 - Agent output is checked for required keys. A timeout, exception or bad output is recorded as `agent_timeout:<agent>`, `agent_fail:<agent>` or `llm_parse_fail:<agent>`, and the previous state is kept for that step.
-- Every response includes `diagnostics.step_agent_modes`, showing which mode (`deterministic`, `adk`, `grok`, `free_market_intel`, `deterministic_defaults`) produced each value.
-- Every LLM call (Gemini via ADK, Grok, PRD extraction) is recorded with model, input/output tokens, latency and outcome (`ok`, `parse_fail`, `rate_limited`, `server_error`, `error:<type>`). `/simulate` returns the per-call list in `diagnostics.llm_calls` and a summary in `diagnostics.llm` (call count, outcomes, token totals, p50/p95 latency). Dollar cost is left out on purpose: it is computed by the eval harness from these token counts and a dated price table.
+- Every response includes `diagnostics.step_agent_modes`, showing which mode (`deterministic`, `llm`, `grok`, `free_market_intel`, `deterministic_defaults`) produced each value.
+- Every LLM call (Gemini or Ollama, Grok, PRD extraction) is recorded with model, input/output tokens, latency and outcome (`ok`, `parse_fail`, `rate_limited`, `server_error`, `error:<type>`). `/simulate` returns the per-call list in `diagnostics.llm_calls` and a summary in `diagnostics.llm` (call count, outcomes, token totals, p50/p95 latency). Dollar cost is left out on purpose: it is computed by the eval harness from these token counts and a dated price table.
 - A rate limit (429) or server error (5xx) is retried once after 2 s (`LLM_RETRY_BACKOFF_SECONDS`); both attempts are recorded.
 - After 3 consecutive LLM failures a circuit breaker skips LLM calls for 30 s (`LLM_BREAKER_COOLDOWN_SECONDS`), then tries one call again. Skipped calls show up as `skipped_breaker_open` in `diagnostics.llm.outcomes`.
 - Cost guards: `/simulate/monte-carlo` is capped at 200 runs × 20 steps, and its perturbed runs never call an LLM. POST requests are rate-limited per IP (`RATE_LIMIT_PER_MINUTE`, default 30).
@@ -97,7 +99,7 @@ Prices are entered in local currency and mapped to a 0–1 `price_index` against
 
 ## Tech stack
 
-- **Backend:** Python, FastAPI, Pydantic, Google ADK + Google GenAI (Gemini), httpx (Grok and free sources), pdfplumber / python-docx (PRD parsing), NumPy
+- **Backend:** Python, FastAPI, Pydantic, Google GenAI SDK (Gemini), Ollama (optional, local), httpx (Grok and free sources), pdfplumber / python-docx (PRD parsing), NumPy
 - **Frontend:** React 18, Vite, TailwindCSS, ECharts, Recharts, Framer Motion (`AI-Product-Sim/frontend`)
 
 ## Quick start
@@ -108,7 +110,7 @@ cd Vyuha-Mind
 python -m venv .venv
 source .venv/bin/activate          # Windows: .\.venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env               # optional: add GOOGLE_API_KEY, set ENABLE_ADK_AGENTS=true, add GROK_API_KEY
+cp .env.example .env               # optional: add GOOGLE_API_KEY, set ENABLE_LLM_AGENTS=true, add GROK_API_KEY
 uvicorn app.main:app --reload      # API docs at http://127.0.0.1:8000/docs
 ```
 
@@ -167,7 +169,7 @@ app/
   agents.py             Market, Customer, Competitor, Investor agents
   evaluation.py         0–100 score and status bands
   recommendation.py     Price-variant comparison
-  adk_runtime.py        Gemini calls via Google ADK
+  llm_runtime.py        LLM calls (Gemini or Ollama): retry, circuit breaker, telemetry
   llm_telemetry.py      Per-run record of every LLM call (tokens, latency, outcome)
   prd_extractor.py      PRD -> simulation input (Gemini, heuristic fallback)
   grok_market.py        Grok (xAI) market analysis

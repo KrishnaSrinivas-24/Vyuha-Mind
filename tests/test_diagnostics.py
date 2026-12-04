@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-os.environ['ENABLE_ADK_AGENTS'] = 'false'
+os.environ['ENABLE_LLM_AGENTS'] = 'false'
 os.environ['GROK_API_KEY'] = ''
 
 from app.main import app

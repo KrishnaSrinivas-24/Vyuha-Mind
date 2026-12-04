@@ -27,7 +27,7 @@ def _wait_for_breaker() -> float:
     """
     from app import agents
     waited = 0.0
-    while agents._adk_runner.breaker_open:
+    while agents._llm_runner.breaker_open:
         time.sleep(1.0)
         waited += 1.0
     return waited

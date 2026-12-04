@@ -134,7 +134,7 @@ class TelemetryTests(unittest.TestCase):
     def test_every_llm_call_is_counted_in_diagnostics(self):
         fake = FakeRunner()
         cfg = build_config(_input())
-        with patch.object(agents, "_adk_runner", fake):
+        with patch.object(agents, "_llm_runner", fake):
             sim = orchestrator.run_simulation(cfg, num_steps=3)
         llm = sim["diagnostics"]["llm"]
         steps = len(sim["history"])
@@ -160,7 +160,7 @@ class CostCapTests(unittest.TestCase):
 
     def test_monte_carlo_is_capped_and_makes_no_llm_calls(self):
         fake = FakeRunner()
-        with patch.object(agents, "_adk_runner", fake):
+        with patch.object(agents, "_llm_runner", fake):
             r = self.client.post(
                 "/simulate/monte-carlo?num_runs=5000",
                 json={"input": _input(), "num_steps": 120},

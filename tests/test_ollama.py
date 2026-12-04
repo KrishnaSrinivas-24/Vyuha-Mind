@@ -7,7 +7,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
-import app.adk_runtime as adk_runtime
+import app.llm_runtime as llm_runtime
 from app import llm_telemetry, prd_extractor
 
 
@@ -39,7 +39,7 @@ class OllamaProviderTests(unittest.TestCase):
             "LLM_PROVIDER": "ollama",
             "OLLAMA_MODEL": "test-model",
             "OLLAMA_URL": f"http://127.0.0.1:{cls.server.server_port}",
-            "ENABLE_ADK_AGENTS": "true",
+            "ENABLE_LLM_AGENTS": "true",
         }
 
     @classmethod
@@ -49,7 +49,7 @@ class OllamaProviderTests(unittest.TestCase):
     def test_agent_call_goes_to_ollama_with_schema(self):
         schema = {"type": "object", "properties": {"demand_adjustment": {"type": "number"}}}
         with patch.dict(os.environ, self.env):
-            runner = adk_runtime.AdkJsonAgentRunner()
+            runner = llm_runtime.JsonAgentRunner()
             token = llm_telemetry.start_run()
             out = runner.run_json_agent(name="customer", instruction="i", prompt="p", output_schema=schema)
             calls = llm_telemetry.end_run(token)

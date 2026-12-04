@@ -27,6 +27,7 @@ const SENTIMENT_COLORS = {
 };
 
 const MODE_LABELS = {
+  llm: 'AI',
   adk: 'AI',
   grok: 'GROK',
   free_market_intel: 'LIVE',
@@ -38,7 +39,7 @@ const MODE_LABELS = {
 function ModeBadge({ mode }) {
   if (!mode) return null;
   const label = MODE_LABELS[mode] || mode.slice(0, 4).toUpperCase();
-  const isAI = mode === 'adk' || mode === 'grok' || mode === 'free_market_intel';
+  const isAI = mode === 'llm' || mode === 'adk' || mode === 'grok' || mode === 'free_market_intel';
   return (
     <span
       className={`px-1 py-px rounded text-[8px] font-bold tracking-wider uppercase ${
