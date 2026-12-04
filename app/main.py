@@ -31,6 +31,7 @@ import pdfplumber
 
 from app.evaluation import evaluate
 from app.input_handler import build_config
+from app.llm_runtime import active_model, llm_agents_enabled, llm_provider
 from app.models import EngineStatus, RecommendRequest, SimulateRequest, SimulateResponse, PRDParseResponse
 from app.orchestrator import run_simulation, run_simulation_with_fixed_market
 from app.recommendation import recommend
@@ -74,7 +75,14 @@ async def rate_limit(request: Request, call_next):
 
 @app.get("/health", response_model=EngineStatus)
 def health() -> EngineStatus:
-    return EngineStatus(status="ok")
+    enabled = llm_agents_enabled()
+    return EngineStatus(
+        status="ok",
+        llm_agents=enabled,
+        llm_provider=llm_provider() if enabled else None,
+        llm_model=active_model() if enabled else None,
+        grok_configured=bool(os.getenv("GROK_API_KEY") or os.getenv("XAI_API_KEY")),
+    )
 
 
 @app.get("/")

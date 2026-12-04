@@ -18,6 +18,9 @@ class ApiContractTests(unittest.TestCase):
         response = self.client.get('/health')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json().get('status'), 'ok')
+        # The UI badges read these: with the LLM off they must say so.
+        self.assertFalse(response.json().get('llm_agents'))
+        self.assertFalse(response.json().get('grok_configured'))
 
     def test_simulate_returns_expected_contract(self):
         payload = {

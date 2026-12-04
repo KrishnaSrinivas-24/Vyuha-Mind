@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>STRATEX — Product War Room</title>
+<title>Vyuha-Mind — Product War Room</title>
 <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;600;800&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -321,7 +321,7 @@ canvas{width:100%!important}
 <!-- HEADER -->
 <header class="hdr">
   <div class="hdr-logo">
-    STRATEX
+    VYUHA-MIND
     <span>PRODUCT INTELLIGENCE</span>
   </div>
   <nav class="hdr-nav">
@@ -330,8 +330,8 @@ canvas{width:100%!important}
     <button class="nav-btn" onclick="goPage('rec')" id="nav-rec">// RECOMMENDATION</button>
   </nav>
   <div class="hdr-status">
-    <div class="status-dot"><div class="dot live"></div>AGENTS ONLINE</div>
-    <div class="status-dot"><div class="dot warn"></div>GROK CONNECTED</div>
+    <div class="status-dot"><div class="dot" id="llm-dot"></div><span id="llm-status">CHECKING ENGINE…</span></div>
+    <div class="status-dot"><div class="dot" id="grok-dot"></div><span id="grok-status"></span></div>
   </div>
 </header>
 
@@ -827,6 +827,15 @@ canvas{width:100%!important}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
 const API_BASE = window.location.origin;
+
+// Header badges show what the engine is really running with, from /health.
+fetch(API_BASE + '/health').then(r => r.json()).then(h => {
+  const llm = document.getElementById('llm-status'), llmDot = document.getElementById('llm-dot');
+  llm.textContent = h.llm_agents ? `LLM: ${String(h.llm_model || h.llm_provider).toUpperCase()}` : 'DETERMINISTIC MODE (LLM OFF)';
+  llmDot.classList.add(h.llm_agents ? 'live' : 'warn');
+  document.getElementById('grok-status').textContent = h.grok_configured ? 'GROK ON' : 'GROK OFF';
+  document.getElementById('grok-dot').classList.add(h.grok_configured ? 'live' : 'warn');
+}).catch(() => { document.getElementById('llm-status').textContent = 'ENGINE UNREACHABLE'; });
 let chartInstance = null;
 let currentChartType = 'demand';
 let pipeline = null;

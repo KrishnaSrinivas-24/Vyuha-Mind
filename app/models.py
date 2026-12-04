@@ -67,7 +67,12 @@ class RecommendRequest(BaseModel):
 
 
 class EngineStatus(BaseModel):
+    """Health plus what the engine is actually running with (no secrets)."""
     status: str
+    llm_agents: bool = False
+    llm_provider: Optional[str] = None
+    llm_model: Optional[str] = None
+    grok_configured: bool = False
 
 
 class SimulateResponse(BaseModel):
