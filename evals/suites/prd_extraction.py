@@ -1,7 +1,8 @@
 """Suite 1: PRD extraction accuracy against hand-labelled PRDs.
 
 Runs ``app.prd_extractor.extract_prd_fields`` on every PRD in
-``evals/datasets/prd`` and compares each field with ``labels.json``.
+``evals/datasets/prd`` (development set) or ``evals/datasets/prd_holdout``
+(held-out set) and compares each field with ``labels.json``.
 Deterministic mode measures the heuristic parser; LLM mode measures Gemini
 (with the heuristic as its fallback, which is counted, not hidden).
 """
@@ -19,7 +20,6 @@ from app.utils import audience_type, region_code
 
 from evals.common import EVALS_DIR, cost_usd, norm, percentile, rate, tokens
 
-DATASET = EVALS_DIR / "datasets" / "prd"
 CATEGORICAL = ["product_name", "price", "region", "pricing_strategy", "target_audience", "scenario_tag"]
 
 STRATEGY_SYNONYMS = {
@@ -98,13 +98,14 @@ def score_one(extracted: Dict[str, Any], gold: Dict[str, Any]) -> Dict[str, Any]
     return {"checks": checks, "features": _feature_prf(extracted.get("features"), gold["features"])}
 
 
-def run(mode: str) -> Dict[str, Any]:
-    labels = json.loads((DATASET / "labels.json").read_text(encoding="utf-8"))
+def run(mode: str, dataset: str = "prd") -> Dict[str, Any]:
+    folder = EVALS_DIR / "datasets" / dataset
+    labels = json.loads((folder / "labels.json").read_text(encoding="utf-8"))
     rows = []
     latencies = []
     all_calls: List[Dict[str, Any]] = []
     for name in sorted(k for k in labels if not k.startswith("_")):
-        text = (DATASET / name).read_text(encoding="utf-8")
+        text = (folder / name).read_text(encoding="utf-8")
         token = llm_telemetry.start_run()
         started = time.perf_counter()
         extracted = extract_prd_fields(text)
@@ -127,6 +128,7 @@ def run(mode: str) -> Dict[str, Any]:
     for r in rows:
         modes[r["extraction_mode"]] = modes.get(r["extraction_mode"], 0) + 1
     return {
+        "dataset": dataset,
         "n_prds": n,
         "extraction_modes": modes,
         "field_accuracy": rate(field_total, n * len(CATEGORICAL)),

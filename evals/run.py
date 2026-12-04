@@ -60,7 +60,7 @@ def _git_commit() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["deterministic", "llm"], default="deterministic")
-    parser.add_argument("--suites", default="prd,consistency,faults,latency")
+    parser.add_argument("--suites", default="prd,prd_holdout,consistency,faults,latency")
     parser.add_argument("--quick", action="store_true", help="smaller samples (CI smoke run)")
     parser.add_argument("--live-sources", action="store_true", help="let the market agent call news/Reddit/Wikipedia")
     parser.add_argument("--no-write", action="store_true", help="print results, don't write files")
@@ -95,7 +95,8 @@ def main() -> None:
     }
     timers = {}
     for name, fn in [
-        ("prd", lambda: prd_extraction.run(args.mode)),
+        ("prd", lambda: prd_extraction.run(args.mode, "prd")),
+        ("prd_holdout", lambda: prd_extraction.run(args.mode, "prd_holdout")),
         ("consistency", lambda: consistency.run(args.mode, sizes["repeats"], sizes["repeat_inputs"])),
         ("faults", lambda: faults.run(args.mode, sizes["fault_inputs"])),
         ("latency", lambda: latency.run(args.mode, sizes["latency_runs"])),
