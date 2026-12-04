@@ -14,38 +14,113 @@ from typing import Any, Dict, Optional
 
 from app import llm_telemetry
 from app.adk_runtime import gemini_api_key, gemini_model
+from app.utils import region_code
 
 logger = logging.getLogger(__name__)
 
 MAX_PRD_CHARS = 20000
 
 
+_LABEL_SEP = r"\s*(?:\*\*)?\s*(?:[:\-–—|]|\*\*\s*[:\-–—|])\s*(?:\*\*)?\s*"
+_CURRENCY = r"(?:₹|rs\.?|inr|\$|usd|us\$|€|eur|£|gbp)"
+_AMOUNT = r"(\d[\d,]*(?:\.\d+)?)\s*(k)?"
+
+
+def _labelled(text: str, labels: str) -> Optional[str]:
+    """Value of a labelled field in any of the usual PRD layouts.
+
+    Handles "Label: value", "**Label:** value", "Label - value", table rows
+    ("| Label | value |") and a markdown heading followed by the value on the
+    next non-empty line ("## Label" / "value").
+    """
+    m = re.search(rf"^\s*(?:[-*]\s*)?(?:\*\*)?(?:{labels})(?:\*\*)?{_LABEL_SEP}(.+)$", text, re.IGNORECASE | re.MULTILINE)
+    if m:
+        value = m.group(1).strip().strip("|").strip().strip("*").strip()
+        if value:
+            return value
+    m = re.search(rf"^\s*\|\s*(?:\*\*)?(?:{labels})(?:\*\*)?\s*\|\s*([^|\n]+)\|", text, re.IGNORECASE | re.MULTILINE)
+    if m:
+        return m.group(1).strip().strip("*").strip()
+    m = re.search(rf"^\s*#+\s*(?:{labels})\s*$\n+\s*([^\n#].*)$", text, re.IGNORECASE | re.MULTILINE)
+    if m:
+        return m.group(1).strip()
+    return None
+
+
+def _clean_title(line: str) -> str:
+    """Product name from a title line: drop markdown, "PRD:" prefixes and trailing taglines."""
+    t = re.sub(r"^[#*\s]+|[*\s]+$", "", line)
+    t = re.sub(r"^(?:product\s+requirements?(?:\s+document)?|prd)\s*(?:\(prd\))?\s*[:\-–—]\s*", "", t, flags=re.IGNORECASE)
+    t = re.sub(r"^(?:product|name)\s*[:\-–—]\s*", "", t, flags=re.IGNORECASE)
+    t = re.split(r"\s+[—–-]\s+|\s*:\s+", t)[0]
+    return t.strip()[:80] or "Untitled Product"
+
+
+def _extract_price(text: str) -> Optional[float]:
+    """First price with a currency, preferring lines that talk about price; None if not stated."""
+    candidates = []
+    for line in text.splitlines():
+        low = line.lower()
+        for m in re.finditer(rf"{_CURRENCY}\s*{_AMOUNT}|{_AMOUNT}\s*(?:₹|inr|usd|eur|rupees)", line, re.IGNORECASE):
+            groups = [g for g in m.groups()]
+            amount = groups[0] or groups[2]
+            thousands = groups[1] or groups[3]
+            if not amount:
+                continue
+            value = float(amount.replace(",", "")) * (1000 if thousands else 1)
+            priced = any(k in low for k in ["price", "pricing", "launch", "list", "sell", "monetization", "per month", "/month", "cost"])
+            income = any(k in low for k in ["income", "salary", "budget of", "ad spend", "revenue"])
+            candidates.append((not priced, income, value))
+    if not candidates:
+        m = re.search(r"(?:price|base\s*price)[^\n\d]{0,20}(\d[\d,]*(?:\.\d+)?)", text, re.IGNORECASE)
+        return float(m.group(1).replace(",", "")) if m else None
+    candidates.sort(key=lambda c: (c[1], c[0]))  # stable: keeps document order within a group
+    return candidates[0][2]
+
+
+_REGION_TERMS = {
+    "IN": [r"\bindia\b", r"\bindian\b", r"₹", r"\brs\.?\s*\d", r"\binr\b"],
+    "US": [r"\bunited states\b", r"\busa\b", r"\bu\.s\.", r"\bUS\b", r"\$", r"\busd\b", r"\bamerican?\b"],
+    "EU": [r"\beurope\b", r"\beuropean\b", r"\bEU\b", r"€", r"\beur\b"],
+}
+
+
+def _extract_region(text: str) -> str:
+    label = _labelled(text, r"region|geographic(?:al)?\s+(?:market|focus)|market\s+region|country")
+    if label:
+        code = region_code(label)
+        if code != "GLOBAL":
+            return code
+        for code, terms in _REGION_TERMS.items():
+            if any(re.search(t, label, re.IGNORECASE if t.islower() else 0) for t in terms):
+                return code
+    counts = {
+        code: sum(len(re.findall(t, text, 0 if not t.islower() else re.IGNORECASE)) for t in terms)
+        for code, terms in _REGION_TERMS.items()
+    }
+    best = max(counts, key=counts.get)
+    return best if counts[best] > 0 else "IN"
+
+
 def heuristic_parse_prd_text(text_content: str) -> Dict[str, Any]:
     lines = [ln.strip() for ln in text_content.splitlines() if ln.strip()]
     lower = text_content.lower()
 
-    # Product name: prefer explicit header, otherwise first non-empty line.
-    product_name = "Untitled Product"
-    name_match = re.search(r"(?:product\s*name|name)\s*[:\-]\s*(.+)", text_content, re.IGNORECASE)
-    if name_match:
-        product_name = name_match.group(1).strip()
-    elif lines:
-        product_name = lines[0][:80]
+    product_name = _labelled(text_content, r"product\s*name|name")
+    if not product_name and lines:
+        product_name = _clean_title(lines[0])
+    product_name = re.split(r"\s+[—–]\s+|\s*\(", product_name or "Untitled Product")[0].strip()[:80]
 
-    # Description: first paragraph-like sentence block after explicit label.
-    desc_match = re.search(
-        r"(?:product\s*description|description|overview|summary)\s*[:\-]\s*(.+)",
-        text_content,
-        re.IGNORECASE,
-    )
-    if desc_match:
-        product_description = desc_match.group(1).strip()[:220]
-    else:
-        product_description = " ".join(lines[1:4])[:220] if len(lines) > 1 else "No description available"
+    desc = _labelled(text_content, r"product\s*description|description|overview|summary|executive\s+summary")
+    product_description = (desc or " ".join(lines[1:4]) or "No description available")[:220]
 
-    # Features: bullet extraction first, then keyword fallback.
-    feature_lines = re.findall(r"(?:^|\n)\s*[-*•]\s+([^\n]+)", text_content)
-    features = [f.strip()[:60] for f in feature_lines if f.strip()]
+    # Features: bullet or numbered list items, then keyword fallback.
+    feature_lines = re.findall(r"(?:^|\n)\s*(?:[-*•]|\d+[.)])\s+([^\n]+)", text_content)
+    features = []
+    for f in feature_lines:
+        f = re.sub(r"\*\*", "", f).strip()
+        if f and not re.match(r"(?:product\s*name|price|region|audience|strategy|pricing)\b", f, re.IGNORECASE):
+            features.append(f[:60])
     if not features:
         keyword_map = {
             "smart": "Smart Control",
@@ -59,49 +134,55 @@ def heuristic_parse_prd_text(text_content: str) -> Dict[str, Any]:
     if not features:
         features = ["Core capability"]
 
-    # Price extraction (supports INR and plain numbers).
-    price = None
-    price_match = re.search(r"(?:₹|INR\s*)(\d[\d,]*)", text_content, re.IGNORECASE)
-    if not price_match:
-        price_match = re.search(r"(?:price|base\s*price)\s*[:\-]\s*(\d[\d,]*)", text_content, re.IGNORECASE)
-    if price_match:
-        try:
-            price = float(price_match.group(1).replace(",", ""))
-        except ValueError:
-            price = None
+    price = _extract_price(text_content)
 
+    strategy_text = (
+        _labelled(text_content, r"pricing\s*strategy")
+        or _labelled(text_content, r"pricing\s*approach|strategy")
+        or _labelled(text_content, r"pricing")
+        or ""
+    ).lower()
     pricing_strategy = "competitive"
-    if "penetration" in lower:
-        pricing_strategy = "penetration"
-    elif "premium" in lower:
-        pricing_strategy = "premium"
-    elif "skimming" in lower:
-        pricing_strategy = "skimming"
+    for source in (strategy_text, lower):
+        if "skimming" in source:
+            pricing_strategy = "skimming"
+        elif "penetration" in source:
+            pricing_strategy = "penetration"
+        elif "premium" in source:
+            pricing_strategy = "premium"
+        elif "competitive" in source:
+            pricing_strategy = "competitive"
+        else:
+            continue
+        break
 
+    audience_text = (_labelled(text_content, r"target\s*audience|audience|target\s*market|customers|target\s*segments?") or "").lower()
+    audience_terms = {
+        "enterprise": ["enterprise", "b2b", "companies", "institutional", "teams", "operators"],
+        "budget": ["budget", "price-sensitive", "price sensitive", "low-income", "low income", "tight budget"],
+        "middle_income": ["middle", "mid-income"],
+        "premium": ["premium", "affluent", "luxury", "high-income", "high income"],
+    }
     target_audience = "middle_income"
-    if any(k in lower for k in ["budget", "price-sensitive", "price sensitive"]):
-        target_audience = "budget"
-    elif any(k in lower for k in ["enterprise", "b2b"]):
-        target_audience = "enterprise"
-    elif "premium" in lower:
-        target_audience = "premium"
+    for source in (audience_text, lower):
+        counts = {k: sum(source.count(t) for t in terms) for k, terms in audience_terms.items()}
+        best = max(counts, key=counts.get)  # ties keep the order above
+        if counts[best] > 0:
+            target_audience = best
+            break
 
-    region = "IN"
-    if any(k in lower for k in ["united states", "usa", " us "]):
-        region = "US"
-    elif any(k in lower for k in ["europe", "eu"]):
-        region = "EU"
-    elif any(k in lower for k in ["south east asia", "southeast asia", "se asia"]):
-        region = "SE_ASIA"
-    elif any(k in lower for k in ["mena", "middle east", "africa"]):
-        region = "MENA"
+    region = _extract_region(text_content)
 
-    market_scenario = "Standard market conditions"
-    scenario_match = re.search(r"(?:market\s*scenario|market\s*context|scenario)\s*[:\-]\s*(.+)", text_content, re.IGNORECASE)
-    if scenario_match:
-        market_scenario = scenario_match.group(1).strip()[:400]
-    elif len(lines) > 3:
-        market_scenario = " ".join(lines[3:8])[:400]
+    market_scenario = _labelled(text_content, r"market\s*scenario|market\s*context|scenario") or _labelled(text_content, r"market")
+    if not market_scenario:
+        # A section whose heading mentions the market context: take its first paragraph.
+        m = re.search(
+            r"^\s*#+[^\n]*(?:scenario|context|rationale|market)[^\n]*\n+((?:[^\n#|].*\n?)+)",
+            text_content,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        market_scenario = " ".join(m.group(1).split()) if m else " ".join(lines)
+    market_scenario = (market_scenario or "Standard market conditions")[:400]
 
     return {
         "product_name": product_name,

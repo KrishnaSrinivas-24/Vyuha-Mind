@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Tuple
 
 from app.utils import (
@@ -24,8 +25,21 @@ SUPPORTED_SCENARIO_TAGS = {
 }
 
 
+# Phrases that deny a shock ("no major supply or price shocks expected") must not
+# trigger it: they are removed before matching.
+_NEGATED = re.compile(
+    r"\b(?:no|without|not expecting|not expected|absence of)\b(?:\s+(?:major|significant|big|any|new))?"
+    r"[\w\s,/-]{0,40}?\b(?:shocks?|disruptions?|shortages?|crisis|crises)\b(?:\s+expected)?",
+    re.IGNORECASE,
+)
+
+
+def _strip_negations(text: str) -> str:
+    return _NEGATED.sub(" ", text)
+
+
 def _scenario_from_keywords(text: str) -> str:
-    normalized = normalize_text(text)
+    normalized = normalize_text(_strip_negations(text))
     if any(token in normalized for token in ["lpg crisis", "lpg disruption", "hormuz", "march 2026"]):
         return "lpg_crisis_2026"
     if any(token in normalized for token in ["e10", "e20", "ethanol", "fuel transition", "legacy vehicle", "conversion kit", "additive", "fuel blend"]):
@@ -36,15 +50,15 @@ def _scenario_from_keywords(text: str) -> str:
         return "geopolitical_crisis"
     if any(token in normalized for token in ["shortage", "supply", "disruption"]):
         return "supply_chain_disruption"
-    if any(token in normalized for token in ["recession", "downturn", "slump", "layoff", "inflation", "prices rising"]):
+    if any(token in normalized for token in ["recession", "downturn", "slump", "slowdown", "layoff", "inflation", "prices rising", "rising prices"]):
         return "recession"
-    if any(token in normalized for token in ["growth", "boom", "demand rising"]):
+    if any(token in normalized for token in ["growth", "growing", "boom", "expand", "demand rising", "rising demand", "demand is rising"]):
         return "economic_growth"
     return "stable_market"
 
 
 def _embedding_like_match(text: str) -> Tuple[str, float]:
-    normalized = normalize_text(text)
+    normalized = normalize_text(_strip_negations(text))
     scoring = {
         "energy_crisis": ["energy", "lpg", "fuel", "gas", "power"],
         "supply_chain_disruption": ["supply", "disruption", "shortage", "logistics"],
@@ -62,6 +76,17 @@ def _embedding_like_match(text: str) -> Tuple[str, float]:
             best = confidence
             tag = key
     return tag, best
+
+
+def _classify_scenario(text: str) -> Tuple[str, float]:
+    """Specific named scenarios first, then the overlap score, then keywords."""
+    specific = _scenario_from_keywords(text)
+    tag, confidence = _embedding_like_match(text)
+    if specific in {"lpg_crisis_2026", "e10_e20_transition"}:
+        return specific, max(confidence, 0.65)
+    if confidence < 0.65:
+        tag = specific
+    return _canonical_scenario_tag(tag), confidence
 
 
 def _canonical_scenario_tag(tag: str) -> str:
@@ -121,10 +146,7 @@ def build_config(raw_input: Dict[str, Any]) -> Dict[str, Any]:
     price_index = price_to_index(effective_price, normalized_region)
 
     scenario_text = str(raw_input["market_scenario"])
-    scenario_tag, scenario_confidence = _embedding_like_match(scenario_text)
-    if scenario_confidence < 0.65:
-        scenario_tag = _scenario_from_keywords(scenario_text)
-    scenario_tag = _canonical_scenario_tag(scenario_tag)
+    scenario_tag, scenario_confidence = _classify_scenario(scenario_text)
 
     feat_score = feature_score(features)
     if strategy == "premium":
