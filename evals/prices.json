@@ -1,0 +1,15 @@
+{
+  "_note": "USD per 1M tokens, standard (non-batch) paid tier. Prices change: update the entry and its date before trusting a cost figure. A model missing from this table is reported with tokens but no dollar cost.",
+  "gemini-3.5-flash-lite": {
+    "input_per_m": 0.30,
+    "output_per_m": 2.50,
+    "checked": "2026-12-04",
+    "source": "https://ai.google.dev/gemini-api/docs/generate-content/whats-new-gemini-3.6"
+  },
+  "gemini-3.5-flash": {
+    "input_per_m": 1.50,
+    "output_per_m": 9.00,
+    "checked": "2026-12-04",
+    "source": "https://ai.google.dev/gemini-api/docs/pricing"
+  }
+}

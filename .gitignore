@@ -210,3 +210,6 @@ _to_delete/
 # Local-only hackathon assets
 test_videos/
 plan/
+
+# Eval smoke runs
+evals/results/*-quick.json
