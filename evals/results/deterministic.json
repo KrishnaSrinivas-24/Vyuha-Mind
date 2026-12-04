@@ -1,0 +1,872 @@
+{
+  "mode": "deterministic",
+  "model": null,
+  "live_sources": false,
+  "quick": false,
+  "commit": "d72e058",
+  "ran_at": "2026-12-04 17:22 UTC",
+  "python": "3.13.18",
+  "sizes": {
+    "repeats": 3,
+    "repeat_inputs": 20,
+    "fault_inputs": 20,
+    "latency_runs": 108
+  },
+  "suites": {
+    "prd": {
+      "n_prds": 20,
+      "extraction_modes": {
+        "heuristic": 20
+      },
+      "field_accuracy": {
+        "rate": 0.717,
+        "n": 120,
+        "ci95": [
+          0.63,
+          0.79
+        ]
+      },
+      "per_field": {
+        "product_name": {
+          "rate": 0.5,
+          "n": 20,
+          "ci95": [
+            0.299,
+            0.701
+          ]
+        },
+        "price": {
+          "rate": 0.6,
+          "n": 20,
+          "ci95": [
+            0.387,
+            0.781
+          ]
+        },
+        "region": {
+          "rate": 0.85,
+          "n": 20,
+          "ci95": [
+            0.64,
+            0.948
+          ]
+        },
+        "pricing_strategy": {
+          "rate": 0.9,
+          "n": 20,
+          "ci95": [
+            0.699,
+            0.972
+          ]
+        },
+        "target_audience": {
+          "rate": 0.85,
+          "n": 20,
+          "ci95": [
+            0.64,
+            0.948
+          ]
+        },
+        "scenario_tag": {
+          "rate": 0.6,
+          "n": 20,
+          "ci95": [
+            0.387,
+            0.781
+          ]
+        }
+      },
+      "all_fields_correct": {
+        "rate": 0.3,
+        "n": 20,
+        "ci95": [
+          0.145,
+          0.519
+        ]
+      },
+      "features_f1_mean": 0.872,
+      "latency_ms": {
+        "p50": 0.1,
+        "p95": 0.3
+      },
+      "llm": {
+        "calls": 0,
+        "cost": {
+          "usd": 0.0,
+          "unpriced_models": [],
+          "calls_without_usage": 0
+        }
+      },
+      "rows": [
+        {
+          "prd": "p01_smart_oven.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": true,
+            "region": true,
+            "pricing_strategy": false,
+            "target_audience": false,
+            "scenario_tag": false
+          },
+          "features_f1": 0.889,
+          "misses": {
+            "product_name": {
+              "got": "# Product Requirements Document: AI-Powered Smart Oven",
+              "gold": "AI Smart Oven Pro"
+            },
+            "pricing_strategy": {
+              "got": "penetration",
+              "gold": "premium"
+            },
+            "target_audience": {
+              "got": "premium",
+              "gold": "middle_income"
+            },
+            "scenario_tag": {
+              "got": "## Product Name AI Smart Oven Pro ## Product Description An intelligent kitchen appliance that uses AI and IoT sensors to automatically adjust cooking temperature, time, and power levels based on the type of food being prepared. Features cloud connectivity for recipe recommendations and cooking progress monitoring via mobile app. ## Key Features",
+              "gold": "economic_growth"
+            }
+          }
+        },
+        {
+          "prd": "p02_aura_fleet.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": true,
+            "region": false,
+            "pricing_strategy": true,
+            "target_audience": false,
+            "scenario_tag": false
+          },
+          "features_f1": 0.0,
+          "misses": {
+            "product_name": {
+              "got": "# Product Requirements Document (PRD)",
+              "gold": "Aura Fleet Optimizer"
+            },
+            "region": {
+              "got": "MENA",
+              "gold": "IN"
+            },
+            "target_audience": {
+              "got": "budget",
+              "gold": "enterprise"
+            },
+            "scenario_tag": {
+              "got": "### 1. Product Overview | Field | Value | |-------|-------| | **Product Name** | Aura Fleet Optimizer (AFO) | | **Version** | 1.0.0 |",
+              "gold": "lpg_crisis_2026"
+            }
+          }
+        },
+        {
+          "prd": "p03_brewbuddy.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": false,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": false
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "region": {
+              "got": "US",
+              "gold": "IN"
+            },
+            "scenario_tag": {
+              "got": "Stable consumer demand; no major supply or price shocks expected this year.",
+              "gold": "stable_market"
+            }
+          }
+        },
+        {
+          "prd": "p04_ledgerly.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "## Ledgerly \u2014 PRD v0.3",
+              "gold": "Ledgerly"
+            },
+            "price": {
+              "got": null,
+              "gold": 499
+            }
+          }
+        },
+        {
+          "prd": "p05_voltride.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": false,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "Product: VoltRide City",
+              "gold": "VoltRide City"
+            },
+            "price": {
+              "got": null,
+              "gold": 1299
+            },
+            "target_audience": {
+              "got": "budget",
+              "gold": "premium"
+            }
+          }
+        },
+        {
+          "prd": "p06_kisansense.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": false
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "# PRD: KisanSense Soil Monitor",
+              "gold": "KisanSense"
+            },
+            "scenario_tag": {
+              "got": "| Product Name | KisanSense | | Price | \u20b93,200 per sensor | | Region | India | | Audience | Small farmers on tight budgets | | Pricing | Penetration, subsidised through FPO partnerships |",
+              "gold": "supply_chain_disruption"
+            }
+          }
+        },
+        {
+          "prd": "p07_auraglow.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": true,
+            "region": true,
+            "pricing_strategy": false,
+            "target_audience": true,
+            "scenario_tag": false
+          },
+          "features_f1": 0.0,
+          "misses": {
+            "product_name": {
+              "got": "AuraGlow Serum \u2014 Product Brief",
+              "gold": "AuraGlow Serum"
+            },
+            "pricing_strategy": {
+              "got": "premium",
+              "gold": "skimming"
+            },
+            "scenario_tag": {
+              "got": "1. 20% stabilised vitamin C 2. Fragrance-free 3. Airless pump bottle Market: steady, stable demand for premium skincare; no disruption expected.",
+              "gold": "stable_market"
+            }
+          }
+        },
+        {
+          "prd": "p08_shieldcam.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": false
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "price": {
+              "got": null,
+              "gold": 89
+            },
+            "scenario_tag": {
+              "got": "**Region:** US **Target audience:** Middle-class homeowners **Strategy:** Competitive pricing, matched to Ring and Wyze. ## Features - 2K video",
+              "gold": "geopolitical_crisis"
+            }
+          }
+        },
+        {
+          "prd": "p09_gasless_grill.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": false
+          },
+          "features_f1": 0.545,
+          "misses": {
+            "scenario_tag": {
+              "got": "An LPG crisis in March 2026 after the Strait of Hormuz disruption has cut cylinder supply, pushing families toward electric cooking.",
+              "gold": "lpg_crisis_2026"
+            }
+          }
+        },
+        {
+          "prd": "p10_medibox.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": false,
+            "region": false,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": false
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "MediBox \u2014 smart pill dispenser",
+              "gold": "MediBox"
+            },
+            "price": {
+              "got": null,
+              "gold": 149
+            },
+            "region": {
+              "got": "IN",
+              "gold": "US"
+            },
+            "scenario_tag": {
+              "got": "- Timed compartments for 28 doses - Missed-dose alerts to caregivers - Tamper lock - Cellular connectivity Pricing: $149 per unit, premium positioning on clinical reliability.",
+              "gold": "economic_growth"
+            }
+          }
+        },
+        {
+          "prd": "p11_tutorly.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p12_cargo_tracker.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "## TrackPort \u2014 container visibility platform",
+              "gold": "TrackPort"
+            },
+            "price": {
+              "got": null,
+              "gold": 2000
+            }
+          }
+        },
+        {
+          "prd": "p13_ecokit.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p14_fitloop.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "FitLoop Ring \u2014 PRD",
+              "gold": "FitLoop Ring"
+            },
+            "price": {
+              "got": null,
+              "gold": 299
+            }
+          }
+        },
+        {
+          "prd": "p15_no_price.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p16_fuelsaver.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p17_homechef.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p18_securevault.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "price": {
+              "got": null,
+              "gold": 49
+            }
+          }
+        },
+        {
+          "prd": "p19_snackr.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": false,
+            "price": false,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "Snackr \u2014 healthy vending",
+              "gold": "Snackr"
+            },
+            "price": {
+              "got": null,
+              "gold": 250
+            }
+          }
+        },
+        {
+          "prd": "p20_rainready.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        }
+      ]
+    },
+    "consistency": {
+      "repeatability": {
+        "inputs": 20,
+        "repeats": 3,
+        "identical_scores": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        },
+        "max_spread_points": 0,
+        "mean_spread_points": 0
+      },
+      "tolerance_points": 0,
+      "relations": {
+        "price_up_not_better": {
+          "rate": 1.0,
+          "n": 27,
+          "ci95": [
+            0.875,
+            1.0
+          ]
+        },
+        "boom_not_worse_than_recession": {
+          "rate": 1.0,
+          "n": 27,
+          "ci95": [
+            0.875,
+            1.0
+          ]
+        },
+        "more_features_not_worse": {
+          "rate": 0.778,
+          "n": 27,
+          "ci95": [
+            0.592,
+            0.894
+          ]
+        }
+      },
+      "violations": {
+        "more_features_not_worse": [
+          {
+            "product": 0,
+            "region": "India",
+            "strategy": "Penetration",
+            "1_feature": 64,
+            "6_features": 62
+          },
+          {
+            "product": 0,
+            "region": "India",
+            "strategy": "Value-Based",
+            "1_feature": 65,
+            "6_features": 63
+          },
+          {
+            "product": 1,
+            "region": "India",
+            "strategy": "Penetration",
+            "1_feature": 64,
+            "6_features": 62
+          },
+          {
+            "product": 1,
+            "region": "India",
+            "strategy": "Value-Based",
+            "1_feature": 65,
+            "6_features": 63
+          },
+          {
+            "product": 2,
+            "region": "India",
+            "strategy": "Penetration",
+            "1_feature": 64,
+            "6_features": 62
+          }
+        ]
+      }
+    },
+    "faults": {
+      "inputs": 20,
+      "steps": 5,
+      "cases": {
+        "free_sources_error": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "latency_ms": {
+            "p50": 2.1,
+            "p95": 2.9
+          },
+          "llm_calls_per_run_max": 0,
+          "errors": []
+        },
+        "free_sources_hang": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "latency_ms": {
+            "p50": 1303.3,
+            "p95": 1305.8
+          },
+          "llm_calls_per_run_max": 0,
+          "errors": []
+        },
+        "market_agent_hang": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "latency_ms": {
+            "p50": 302.9,
+            "p95": 303.9
+          },
+          "llm_calls_per_run_max": 0,
+          "errors": []
+        },
+        "gemini_errors": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "latency_ms": {
+            "p50": 1.8,
+            "p95": 2.7
+          },
+          "llm_calls_per_run_max": 3,
+          "errors": []
+        },
+        "gemini_rate_limited": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "latency_ms": {
+            "p50": 2.2,
+            "p95": 3.0
+          },
+          "llm_calls_per_run_max": 3,
+          "errors": []
+        },
+        "gemini_bad_json": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "latency_ms": {
+            "p50": 2.4,
+            "p95": 3.7
+          },
+          "llm_calls_per_run_max": 3,
+          "errors": []
+        },
+        "customer_agent_crash": {
+          "completed": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "failure_detected": {
+            "rate": 1.0,
+            "n": 20,
+            "ci95": [
+              0.839,
+              1.0
+            ]
+          },
+          "score_equals_deterministic": null,
+          "latency_ms": {
+            "p50": 1.6,
+            "p95": 1.9
+          },
+          "llm_calls_per_run_max": 0,
+          "errors": []
+        }
+      }
+    },
+    "latency": {
+      "runs": 108,
+      "steps": 5,
+      "http_failures": 0,
+      "latency_ms": {
+        "p50": 15.7,
+        "p95": 18.5,
+        "max": 26.8
+      },
+      "llm_calls_per_run": {
+        "mean": 0,
+        "max": 0
+      },
+      "tokens_per_run": {
+        "input_mean": 0,
+        "output_mean": 0
+      },
+      "cost_usd_per_run": {
+        "mean": 0.0,
+        "p95": 0.0
+      },
+      "status_counts": {
+        "MODERATE_POTENTIAL": 42,
+        "RISKY": 39,
+        "NOT_RECOMMENDED": 27
+      }
+    }
+  },
+  "suite_seconds": {
+    "prd": 0.0,
+    "consistency": 0.4,
+    "faults": 32.4,
+    "latency": 1.9
+  }
+}

@@ -69,7 +69,14 @@ The weights sum to 1, so the score spans 0–100. Bands: **HIGH_POTENTIAL** ≥ 
 
 ## Evaluation status
 
-There are no measured accuracy, latency or cost figures yet. An eval harness is in progress: PRD extraction accuracy, behavioural consistency checks, fallback rate under fault injection, and latency/cost per run. Results will be published here with the script that reproduces them.
+`python -m evals.run` reproduces every number in [evals/REPORT.md](evals/REPORT.md). Deterministic mode (no LLM, no network) currently measures:
+
+- **PRD extraction (heuristic parser):** 72% field accuracy on 20 hand-labelled PRDs (95% CI 63–79%). Product name and price are the weakest fields (50% and 60%).
+- **Consistency:** identical scores on repeat runs; a higher price never raised the score, and a boom never scored below a recession (27 pairs each). Adding features lowered the score in 22% of pairs: higher demand draws a stronger competitor response.
+- **Fault injection:** 7 injected failures (sources down or hung, market agent hung, Gemini errors, 429s and non-JSON output, a crashing agent). Every run finished, reported the failure, and fell back to the deterministic score where designed to.
+- **Latency:** `POST /simulate` p50 16 ms, p95 19 ms over 108 requests with no LLM calls (in process, on the machine in the report).
+
+LLM mode (`--mode llm`, Gemini) has not been run yet. Its accuracy, latency and cost per run will be added to the report when it is.
 
 ### Prices across currencies
 
@@ -167,6 +174,7 @@ app/
 AI-Product-Sim/frontend/  React "War Room" dashboard
 docs/                   Scenario PRDs
 tests/                  API, diagnostics, scoring and reliability tests
+evals/                  Eval harness, labelled PRDs, results and REPORT.md
 ```
 
 ## Resources
