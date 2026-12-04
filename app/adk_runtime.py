@@ -38,6 +38,9 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 # trial call is allowed. A success closes the breaker; a failure reopens it.
 MAX_CONSECUTIVE_FAILURES = 3
 BREAKER_COOLDOWN_SECONDS = float(os.getenv("LLM_BREAKER_COOLDOWN_SECONDS", "30"))
+# Rate limits (429) and server errors (5xx) are usually transient: retry once
+# after a short backoff before counting the call as failed.
+RETRY_BACKOFF_SECONDS = float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "2"))
 
 
 def _as_bool(value: str) -> bool:
@@ -88,10 +91,16 @@ def _usage(event: Any) -> tuple[Optional[int], Optional[int]]:
     return getattr(meta, "prompt_token_count", None), getattr(meta, "candidates_token_count", None)
 
 
+def _is_transient(outcome: str) -> bool:
+    return outcome == "rate_limited" or outcome == "server_error"
+
+
 def _classify_error(exc: Exception) -> str:
     msg = str(exc).lower()
     if "resource_exhausted" in msg or "quota" in msg or "429" in msg:
         return "rate_limited"
+    if type(exc).__name__ == "ServerError" or "503" in msg or "500 internal" in msg or "unavailable" in msg or "overloaded" in msg:
+        return "server_error"
     return f"error:{type(exc).__name__}"
 
 
@@ -212,13 +221,28 @@ class AdkJsonAgentRunner:
                 result = _extract_json_text(latest_text)
             return result
 
-        try:
-            # Agent calls run in worker threads (see orchestrator._run_with_timeout),
-            # which have no event loop of their own.
-            result = asyncio.run(_invoke())
-        except Exception as exc:
+        for attempt in range(2):
+            try:
+                # Agent calls run in worker threads (see orchestrator._run_with_timeout),
+                # which have no event loop of their own.
+                result = asyncio.run(_invoke())
+            except Exception as exc:
+                in_tokens, out_tokens = usage["in"], usage["out"]
+                outcome = _classify_error(exc)
+                logger.warning("LLM call %s failed: %s", name, type(exc).__name__)
+                if attempt == 0 and _is_transient(outcome):
+                    # Record the failed attempt, then retry once. Only the final
+                    # attempt counts toward the circuit breaker.
+                    llm_telemetry.record(
+                        provider="gemini-adk", model=self._model, agent=name,
+                        latency_ms=(time.perf_counter() - started) * 1000.0,
+                        outcome=outcome, input_tokens=in_tokens, output_tokens=out_tokens,
+                    )
+                    time.sleep(RETRY_BACKOFF_SECONDS)
+                    started = time.perf_counter()
+                    usage["in"] = usage["out"] = None
+                    continue
+                return _done(outcome, None)
             in_tokens, out_tokens = usage["in"], usage["out"]
-            logger.warning("LLM call %s failed: %s", name, type(exc).__name__)
-            return _done(_classify_error(exc), None)
-        in_tokens, out_tokens = usage["in"], usage["out"]
-        return _done("ok" if result is not None else "parse_fail", result)
+            return _done("ok" if result is not None else "parse_fail", result)
+        return _done("error:retries_exhausted", None)

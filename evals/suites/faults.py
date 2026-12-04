@@ -69,6 +69,7 @@ def _llm_runner(behaviour: str) -> Callable[[ExitStack], None]:
         stack.enter_context(patch.dict(os.environ, {"ENABLE_ADK_AGENTS": "true", "GOOGLE_API_KEY": "injected-fake-key"}))
         stub = type("Stub", (_StubRunner,), {"behaviour": behaviour})
         stack.enter_context(patch.object(adk_runtime, "Runner", stub))
+        stack.enter_context(patch.object(adk_runtime, "RETRY_BACKOFF_SECONDS", 0.0))  # keep the suite fast
         stack.enter_context(patch.object(agents, "_adk_runner", adk_runtime.AdkJsonAgentRunner()))
     return setup
 

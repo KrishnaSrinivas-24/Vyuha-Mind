@@ -13,7 +13,13 @@ import time
 from typing import Any, Dict, Optional
 
 from app import llm_telemetry
-from app.adk_runtime import gemini_api_key, gemini_model
+from app.adk_runtime import (
+    RETRY_BACKOFF_SECONDS,
+    _classify_error,
+    _is_transient,
+    gemini_api_key,
+    gemini_model,
+)
 from app.utils import region_code
 
 logger = logging.getLogger(__name__)
@@ -206,13 +212,13 @@ PRD Content:
 
 Extract and return ONLY valid JSON (no markdown, no explanation) with these fields:
 {{
-    "product_name": "string - the product name",
+    "product_name": "string - the product's name only, without taglines, subtitles or module/edition suffixes",
     "product_description": "string - brief product description (max 200 chars)",
     "features": ["array", "of", "key", "features"],
     "price": number or null (if mentioned),
     "pricing_strategy": "one of: penetration, competitive, premium, skimming",
     "target_audience": "one of: budget, middle_income, premium, enterprise",
-    "market_scenario": "string - market context and challenges described in PRD",
+    "market_scenario": "string - the PRD's own sentence(s) describing the market context, copied word for word (keep named events, dates and scenario names)",
     "region": "two-letter code: IN, US, EU, SE_ASIA, MENA or similar",
     "extraction_confidence": 0.0-1.0 (how confident in the extraction),
     "warnings": ["any", "important", "caveats"]
@@ -237,7 +243,7 @@ def _strip_fences(text: str) -> str:
 
 
 def _call_gemini(prompt: str) -> Optional[str]:
-    """One Gemini call at temperature 0, retried once after a short wait if rate-limited."""
+    """One Gemini call at temperature 0, retried once after a short wait on a 429 or 5xx."""
     key = gemini_api_key()
     if not key or llm_telemetry.llm_disabled():
         return None
@@ -273,18 +279,17 @@ def _call_gemini(prompt: str) -> Optional[str]:
             )
             return response.text or ""
         except Exception as exc:
-            msg = str(exc).lower()
-            limited = "resource_exhausted" in msg or "quota" in msg or "429" in msg
+            outcome = _classify_error(exc)
             llm_telemetry.record(
                 provider="gemini",
                 model=model,
                 agent="prd_extractor",
                 latency_ms=(time.perf_counter() - started) * 1000.0,
-                outcome="rate_limited" if limited else f"error:{type(exc).__name__}",
+                outcome=outcome,
             )
             logger.warning("PRD extraction call failed: %s", type(exc).__name__)
-            if limited and attempt == 0:
-                time.sleep(2.0)
+            if attempt == 0 and _is_transient(outcome):
+                time.sleep(RETRY_BACKOFF_SECONDS)
                 continue
             return None
     return None

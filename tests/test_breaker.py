@@ -45,5 +45,33 @@ class CircuitBreakerTests(unittest.TestCase):
         self.assertEqual(summary["outcomes"]["skipped_breaker_open"], 1)
 
 
+class _FlakyRunner(_StubRunner):
+    """429 on the first call, a JSON answer on the second."""
+    calls = 0
+
+    async def run_async(self, **kwargs):
+        type(self).calls += 1
+        if type(self).calls == 1:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED: injected quota error")
+        from types import SimpleNamespace
+        yield SimpleNamespace(usage_metadata=None, actions=None,
+                              content=SimpleNamespace(parts=[SimpleNamespace(text='{"ok": 1}')]))
+
+
+@unittest.skipUnless(adk_runtime.ADK_AVAILABLE, "google-adk is not installed")
+class RetryTests(unittest.TestCase):
+    def test_rate_limit_is_retried_once(self):
+        with patch.dict(os.environ, {"ENABLE_ADK_AGENTS": "true", "GOOGLE_API_KEY": "fake-key"}):
+            runner = adk_runtime.AdkJsonAgentRunner()
+        _FlakyRunner.calls = 0
+        with patch.object(adk_runtime, "Runner", _FlakyRunner), \
+                patch.object(adk_runtime, "RETRY_BACKOFF_SECONDS", 0.0):
+            token = llm_telemetry.start_run()
+            out = runner.run_json_agent(name="t", instruction="i", prompt="p", output_schema={"type": "object"})
+            calls = llm_telemetry.end_run(token)
+        self.assertEqual(out, {"ok": 1})
+        self.assertEqual([c["outcome"] for c in calls], ["rate_limited", "ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

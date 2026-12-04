@@ -19,7 +19,23 @@ from evals.inputs import grid
 STEPS = 5
 
 
-def run(mode: str, n_runs: int) -> Dict[str, Any]:
+def _wait_for_breaker() -> float:
+    """Sleep until the LLM circuit breaker is closed; return seconds waited.
+
+    Without this, one burst of 429s opens the breaker and every later run
+    measures the no-LLM path, which is not what LLM mode is meant to time.
+    """
+    from app import agents
+    waited = 0.0
+    while agents._adk_runner.breaker_open:
+        time.sleep(1.0)
+        waited += 1.0
+    return waited
+
+
+def run(mode: str, n_runs: int, pace_seconds: float = 0.0) -> Dict[str, Any]:
+    """``pace_seconds``: pause between requests (LLM mode), to stay under the
+    API's requests-per-minute quota. Pauses are not counted in latency."""
     import app.main as main
     main.RATE_LIMIT_PER_MINUTE = 0  # the eval is the only client
     client = TestClient(main.app)
@@ -33,7 +49,13 @@ def run(mode: str, n_runs: int) -> Dict[str, Any]:
     statuses: Dict[str, int] = {}
     all_calls: List[Dict[str, Any]] = []
     runs_without_llm = 0
-    for raw in grid(limit=n_runs):
+    llm_run_latencies: List[float] = []
+    waited = 0.0
+    for i, raw in enumerate(grid(limit=n_runs)):
+        if mode == "llm":
+            if i and pace_seconds:
+                time.sleep(pace_seconds)
+            waited += _wait_for_breaker()
         started = time.perf_counter()
         resp = client.post("/simulate", json={"input": raw, "num_steps": STEPS})
         latencies.append((time.perf_counter() - started) * 1000.0)
@@ -47,6 +69,8 @@ def run(mode: str, n_runs: int) -> Dict[str, Any]:
         all_calls.extend(calls)
         if not llm.get("calls"):
             runs_without_llm += 1
+        elif not llm.get("outcomes", {}).get("skipped_breaker_open"):
+            llm_run_latencies.append(latencies[-1])
         in_tok.append(llm.get("input_tokens") or 0)
         out_tok.append(llm.get("output_tokens") or 0)
         costs.append(cost_usd(calls)["usd"])
@@ -62,6 +86,11 @@ def run(mode: str, n_runs: int) -> Dict[str, Any]:
         # A run with no LLM calls fell back to deterministic agents, so its
         # latency is not an LLM latency. Check this before quoting the p50.
         "runs_without_llm": runs_without_llm,
+        # Latency of runs where every agent call reached the LLM (none skipped).
+        "latency_ms_full_llm_runs": {"n": len(llm_run_latencies), "p50": percentile(llm_run_latencies, 50),
+                                     "p95": percentile(llm_run_latencies, 95)},
+        "pace_seconds": pace_seconds,
+        "breaker_wait_seconds": waited,
         "llm_outcomes": outcome_counts(all_calls),
         "llm_calls_per_run": {"mean": mean(calls_per_run), "max": max(calls_per_run) if calls_per_run else None},
         "tokens_per_run": {"input_mean": mean(in_tok), "output_mean": mean(out_tok)},

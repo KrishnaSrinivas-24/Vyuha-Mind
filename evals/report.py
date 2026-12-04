@@ -92,6 +92,7 @@ def _section(res: Dict[str, Any]) -> List[str]:
                   f"| Latency | p50 {_ms(l['latency_ms']['p50'])}, p95 {_ms(l['latency_ms']['p95'])}, max {_ms(l['latency_ms']['max'])} |",
                   f"| LLM calls per run | mean {l['llm_calls_per_run']['mean']}, max {l['llm_calls_per_run']['max']} |",
                   *([f"| Runs with no LLM call (deterministic fallback) | {l['runs_without_llm']} of {l['runs']} |"] if res["mode"] == "llm" and "runs_without_llm" in l else []),
+                  *([f"| Latency, runs where every agent reached the LLM | n={l['latency_ms_full_llm_runs']['n']}, p50 {_ms(l['latency_ms_full_llm_runs']['p50'])}, p95 {_ms(l['latency_ms_full_llm_runs']['p95'])} |"] if res["mode"] == "llm" and "latency_ms_full_llm_runs" in l else []),
                   *([f"| LLM call outcomes | {_outcomes(l['llm_outcomes'])} |"] if l.get("llm_outcomes") else []),
                   f"| Tokens per run | {l['tokens_per_run']['input_mean']} in, {l['tokens_per_run']['output_mean']} out (mean) |",
                   f"| Cost per run | mean ${cost['mean']:.5f}, p95 ${cost['p95']:.5f} |",

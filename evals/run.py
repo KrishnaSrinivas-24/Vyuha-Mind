@@ -62,6 +62,8 @@ def main() -> None:
     parser.add_argument("--mode", choices=["deterministic", "llm"], default="deterministic")
     parser.add_argument("--suites", default=None,
                         help="comma list; default all five (deterministic) or prd,prd_holdout,latency (llm)")
+    parser.add_argument("--pace", type=float, default=None,
+                        help="seconds between /simulate requests in LLM mode (default 20), to stay under the API quota")
     parser.add_argument("--quick", action="store_true", help="smaller samples (CI smoke run)")
     parser.add_argument("--live-sources", action="store_true", help="let the market agent call news/Reddit/Wikipedia")
     parser.add_argument("--no-write", action="store_true", help="print results, don't write files")
@@ -105,7 +107,8 @@ def main() -> None:
         ("prd_holdout", lambda: prd_extraction.run(args.mode, "prd_holdout")),
         ("consistency", lambda: consistency.run(args.mode, sizes["repeats"], sizes["repeat_inputs"])),
         ("faults", lambda: faults.run(args.mode, sizes["fault_inputs"])),
-        ("latency", lambda: latency.run(args.mode, sizes["latency_runs"])),
+        ("latency", lambda: latency.run(args.mode, sizes["latency_runs"],
+                                        pace_seconds=(20.0 if args.pace is None else args.pace) if args.mode == "llm" else 0.0)),
     ]:
         if name not in wanted:
             continue
