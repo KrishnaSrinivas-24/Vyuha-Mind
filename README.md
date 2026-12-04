@@ -47,6 +47,8 @@ Recommendation → re-runs the loop at −20%, −10%, +0%, +10% price against t
 
 With `ENABLE_ADK_AGENTS=false` (the default), the Customer, Competitor and Investor agents run fully deterministically.
 
+**Choosing the LLM.** `LLM_PROVIDER=gemini` (default) uses Gemini through Google ADK and needs `GOOGLE_API_KEY`. `LLM_PROVIDER=ollama` sends the same prompts and JSON schemas to a local [Ollama](https://ollama.com) server instead (`OLLAMA_URL`, default `http://localhost:11434`; `OLLAMA_MODEL`, default `gemma4:e2b`): no key, no rate limits, no per-token cost. Same bounds, same fallbacks, same telemetry.
+
 ### Reliability
 
 - Each Customer, Competitor and Investor call has a 12-second timeout (`AGENT_TIMEOUT_SECONDS`). The Market agent gets 25 seconds (`MARKET_TIMEOUT_SECONDS`), which is more than its tiers need together. If it still times out or fails, the run uses the scenario defaults, not neutral values.
@@ -77,7 +79,7 @@ The weights sum to 1, so the score spans 0–100. Bands: **HIGH_POTENTIAL** ≥ 
 - **Fault injection:** 7 injected failures (sources down or hung, market agent hung, Gemini errors, 429s and non-JSON output, a crashing agent). Every run finished, reported the failure, and fell back to the deterministic score where designed to.
 - **Latency:** `POST /simulate` p50 15 ms, p95 18 ms over 108 requests with no LLM calls (in process, on the machine in the report).
 
-LLM mode (`--mode llm`, Gemini) has not been run yet. Its accuracy, latency and cost per run will be added to the report when it is.
+LLM mode runs with `--mode llm` (Gemini) or `--mode llm --provider ollama` (local model). It has not been fully measured yet. Its accuracy, latency and cost per run will be added to the report when it is.
 
 ### Prices across currencies
 

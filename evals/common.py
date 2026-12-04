@@ -48,6 +48,8 @@ def cost_usd(calls: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     for call in calls:
         if call.get("outcome") == "skipped_breaker_open":
             continue  # never sent, costs nothing
+        if call.get("provider") == "ollama":
+            continue  # runs on your own machine: no per-token price (electricity not counted)
         model = call.get("model")
         price = PRICES.get(model) if model else None
         if price is None:

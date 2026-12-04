@@ -27,11 +27,11 @@ def _outcomes(counts: Dict[str, int]) -> str:
 
 def _section(res: Dict[str, Any]) -> List[str]:
     s = res["suites"]
-    title = "Deterministic mode (no LLM)" if res["mode"] == "deterministic" else f"LLM mode ({res['model']})"
+    title = "Deterministic mode (no LLM)" if res["mode"] == "deterministic" else f"LLM mode ({res.get('provider') or 'gemini'}: {res['model']})"
     lines = [f"## {title}", "",
              f"Run {res['ran_at']} on commit `{res['commit']}`, Python {res['python']}, "
              f"live market sources {'on' if res['live_sources'] else 'off'}"
-             f"{', quick sample' if res['quick'] else ''}. Raw numbers: `evals/results/{res['mode']}{'-quick' if res['quick'] else ''}.json`.", ""]
+             f"{', quick sample' if res['quick'] else ''}. Raw numbers: `evals/results/{res['mode']}{'' if res['mode'] != 'llm' or (res.get('provider') or 'gemini') == 'gemini' else '-' + res['provider']}{'-quick' if res['quick'] else ''}.json`.", ""]
 
     for key, label in [("prd", "development set"), ("prd_holdout", "held-out set")]:
         if key not in s:
@@ -132,7 +132,8 @@ check behaviour and reliability, not whether a launch would really succeed.
 
 def write_report() -> Path:
     parts = [HEADER]
-    order = ["deterministic.json", "llm.json", "deterministic-quick.json", "llm-quick.json"]
+    order = ["deterministic.json", "llm.json", "llm-ollama.json",
+             "deterministic-quick.json", "llm-quick.json", "llm-ollama-quick.json"]
     found = [RESULTS / n for n in order if (RESULTS / n).exists()]
     if not any(p.name.startswith("llm") for p in found):
         parts.append("## LLM mode\n\nNot run yet. Run `python -m evals.run --mode llm` with `GOOGLE_API_KEY` set in `.env`.\n")

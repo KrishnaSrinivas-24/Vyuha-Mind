@@ -12,7 +12,8 @@ import json
 import logging
 import os
 import time
-from typing import Any, Dict, Optional
+import urllib.request
+from typing import Any, Dict, Optional, Tuple
 from uuid import uuid4
 
 from app import llm_telemetry
@@ -59,12 +60,51 @@ def gemini_model() -> str:
     return os.getenv("GEMINI_MODEL") or os.getenv("ADK_MODEL") or DEFAULT_GEMINI_MODEL
 
 
+def llm_provider() -> str:
+    """Which LLM backs the agents: "gemini" (default, via Google ADK) or "ollama" (local)."""
+    return (os.getenv("LLM_PROVIDER") or "gemini").strip().lower()
+
+
+def ollama_model() -> str:
+    return os.getenv("OLLAMA_MODEL") or "gemma4:e2b"
+
+
+def active_model() -> str:
+    return ollama_model() if llm_provider() == "ollama" else gemini_model()
+
+
 def adk_is_enabled() -> bool:
-    if not ADK_AVAILABLE:
-        return False
+    """True when agent LLM calls are switched on and the chosen provider is usable."""
     if not _as_bool(os.getenv("ENABLE_ADK_AGENTS", "false")):
         return False
+    if llm_provider() == "ollama":
+        return True  # a local server: no key; a connection error falls back like any failure
+    if not ADK_AVAILABLE:
+        return False
     return bool(gemini_api_key())
+
+
+def ollama_chat(
+    system: str, prompt: str, json_format: Any = "json", max_tokens: int = 1500
+) -> Tuple[str, Optional[int], Optional[int]]:
+    """One call to a local Ollama server's /api/chat. Returns (text, input tokens, output tokens).
+
+    ``json_format`` is passed as Ollama's ``format``: "json", or a JSON schema
+    the reply must follow. Raises on HTTP or connection errors.
+    """
+    url = (os.getenv("OLLAMA_URL") or "http://localhost:11434").rstrip("/") + "/api/chat"
+    body = {
+        "model": ollama_model(),
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        "format": json_format,
+        "stream": False,
+        "options": {"temperature": 0, "num_predict": max_tokens},
+    }
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    text = (data.get("message") or {}).get("content") or ""
+    return text, data.get("prompt_eval_count"), data.get("eval_count")
 
 
 def _extract_json_text(text: str) -> Optional[Dict[str, Any]]:
@@ -99,7 +139,7 @@ def _classify_error(exc: Exception) -> str:
     msg = str(exc).lower()
     if "resource_exhausted" in msg or "quota" in msg or "429" in msg:
         return "rate_limited"
-    if type(exc).__name__ == "ServerError" or "503" in msg or "500 internal" in msg or "unavailable" in msg or "overloaded" in msg:
+    if type(exc).__name__ == "ServerError" or "http error 5" in msg or "503" in msg or "500 internal" in msg or "unavailable" in msg or "overloaded" in msg:
         return "server_error"
     return f"error:{type(exc).__name__}"
 
@@ -107,9 +147,13 @@ def _classify_error(exc: Exception) -> str:
 class AdkJsonAgentRunner:
     def __init__(self) -> None:
         self._enabled = adk_is_enabled()
-        self._model = gemini_model()
+        self._provider = llm_provider()
+        self._model = active_model()
+        self._telemetry_name = "ollama" if self._provider == "ollama" else "gemini-adk"
         self._app_name = "vyuha-mind-simulator"
-        self._session_service = InMemorySessionService() if self._enabled else None
+        self._session_service = (
+            InMemorySessionService() if self._enabled and self._provider != "ollama" else None
+        )
         self._consecutive_failures = 0
         self._breaker_open_until = 0.0
 
@@ -133,12 +177,14 @@ class AdkJsonAgentRunner:
         prompt: str,
         output_schema: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
-        if not self._enabled or not self._session_service or llm_telemetry.llm_disabled():
+        if not self._enabled or llm_telemetry.llm_disabled():
+            return None
+        if self._provider != "ollama" and not self._session_service:
             return None
         if self.breaker_open:
             # Recorded so a run shows which agents fell back and why.
             llm_telemetry.record(
-                provider="gemini-adk", model=self._model, agent=name,
+                provider=self._telemetry_name, model=self._model, agent=name,
                 latency_ms=0.0, outcome="skipped_breaker_open",
             )
             return None
@@ -149,7 +195,7 @@ class AdkJsonAgentRunner:
 
         def _done(outcome: str, result: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             llm_telemetry.record(
-                provider="gemini-adk",
+                provider=self._telemetry_name,
                 model=self._model,
                 agent=name,
                 latency_ms=(time.perf_counter() - started) * 1000.0,
@@ -221,11 +267,17 @@ class AdkJsonAgentRunner:
                 result = _extract_json_text(latest_text)
             return result
 
+        def _invoke_ollama() -> Optional[Dict[str, Any]]:
+            text, usage["in"], usage["out"] = ollama_chat(
+                instruction + "\nReply with one JSON object only.", prompt, json_format=output_schema, max_tokens=512
+            )
+            return _extract_json_text(text)
+
         for attempt in range(2):
             try:
                 # Agent calls run in worker threads (see orchestrator._run_with_timeout),
                 # which have no event loop of their own.
-                result = asyncio.run(_invoke())
+                result = _invoke_ollama() if self._provider == "ollama" else asyncio.run(_invoke())
             except Exception as exc:
                 in_tokens, out_tokens = usage["in"], usage["out"]
                 outcome = _classify_error(exc)
@@ -234,7 +286,7 @@ class AdkJsonAgentRunner:
                     # Record the failed attempt, then retry once. Only the final
                     # attempt counts toward the circuit breaker.
                     llm_telemetry.record(
-                        provider="gemini-adk", model=self._model, agent=name,
+                        provider=self._telemetry_name, model=self._model, agent=name,
                         latency_ms=(time.perf_counter() - started) * 1000.0,
                         outcome=outcome, input_tokens=in_tokens, output_tokens=out_tokens,
                     )

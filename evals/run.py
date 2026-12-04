@@ -2,6 +2,7 @@
 
     python -m evals.run                      # deterministic mode: no API keys, no network
     python -m evals.run --mode llm           # Gemini on (needs GOOGLE_API_KEY in .env)
+    python -m evals.run --mode llm --provider ollama   # local Ollama model (OLLAMA_MODEL, default gemma4:e2b)
     python -m evals.run --quick              # smaller sample, for CI
 
 Results are written to evals/results/<mode>.json and REPORT.md is rebuilt from
@@ -40,7 +41,11 @@ def _configure(mode: str, live_sources: bool) -> None:
         os.environ.pop("GOOGLE_API_KEY", None)
         os.environ.pop("GEMINI_API_KEY", None)
     else:
-        if not (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")):
+        if os.getenv("LLM_PROVIDER", "gemini").strip().lower() == "ollama":
+            # A small local model is slower than an API: give each agent call more time.
+            os.environ.setdefault("AGENT_TIMEOUT_SECONDS", "60")
+            os.environ.setdefault("MARKET_TIMEOUT_SECONDS", "90")
+        elif not (os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")):
             sys.exit("LLM mode needs GOOGLE_API_KEY (or GEMINI_API_KEY) in the environment or .env")
         os.environ["ENABLE_ADK_AGENTS"] = "true"
 
@@ -57,11 +62,22 @@ def _git_commit() -> str:
         return "unknown"
 
 
+def _pace(args: argparse.Namespace) -> float:
+    """Seconds between latency requests: Gemini's free tier needs room; a local model doesn't."""
+    if args.mode != "llm":
+        return 0.0
+    if args.pace is not None:
+        return args.pace
+    return 0.0 if os.getenv("LLM_PROVIDER", "gemini").strip().lower() == "ollama" else 20.0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["deterministic", "llm"], default="deterministic")
     parser.add_argument("--suites", default=None,
                         help="comma list; default all five (deterministic) or prd,prd_holdout,latency (llm)")
+    parser.add_argument("--provider", choices=["gemini", "ollama"], default=None,
+                        help="LLM mode: which LLM (default: LLM_PROVIDER from .env, else gemini)")
     parser.add_argument("--pace", type=float, default=None,
                         help="seconds between /simulate requests in LLM mode (default 20), to stay under the API quota")
     parser.add_argument("--quick", action="store_true", help="smaller samples (CI smoke run)")
@@ -69,6 +85,8 @@ def main() -> None:
     parser.add_argument("--no-write", action="store_true", help="print results, don't write files")
     args = parser.parse_args()
 
+    if args.provider:
+        os.environ["LLM_PROVIDER"] = args.provider
     _configure(args.mode, args.live_sources)
     import logging
     logging.disable(logging.WARNING)
@@ -76,7 +94,7 @@ def main() -> None:
     # loop and asyncio logs "Event loop is closed" at ERROR. Harmless; hide it.
     logging.getLogger("asyncio").setLevel(logging.CRITICAL)
 
-    from app.adk_runtime import gemini_model
+    from app.adk_runtime import active_model, llm_provider
     from evals.suites import consistency, faults, latency, prd_extraction
 
     # LLM calls cost money and time, so LLM mode uses smaller samples by default.
@@ -92,7 +110,9 @@ def main() -> None:
     wanted = set((args.suites or default_suites).split(","))
     out = {
         "mode": args.mode,
-        "model": gemini_model() if args.mode == "llm" else None,
+        "provider": llm_provider() if args.mode == "llm" else None,
+        "model": active_model() if args.mode == "llm" else None,
+        "agent_timeout_seconds": float(os.getenv("AGENT_TIMEOUT_SECONDS", "12")),
         "live_sources": args.live_sources,
         "quick": args.quick,
         "commit": _git_commit(),
@@ -108,7 +128,7 @@ def main() -> None:
         ("consistency", lambda: consistency.run(args.mode, sizes["repeats"], sizes["repeat_inputs"])),
         ("faults", lambda: faults.run(args.mode, sizes["fault_inputs"])),
         ("latency", lambda: latency.run(args.mode, sizes["latency_runs"],
-                                        pace_seconds=(20.0 if args.pace is None else args.pace) if args.mode == "llm" else 0.0)),
+                                        pace_seconds=_pace(args))),
     ]:
         if name not in wanted:
             continue
@@ -123,7 +143,10 @@ def main() -> None:
         return
     RESULTS.mkdir(parents=True, exist_ok=True)
     suffix = "-quick" if args.quick else ""
-    path = RESULTS / f"{args.mode}{suffix}.json"
+    name = args.mode
+    if args.mode == "llm" and out["provider"] != "gemini":
+        name = f"llm-{out['provider']}"  # llm.json stays the Gemini run
+    path = RESULTS / f"{name}{suffix}.json"
     path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
     from evals.report import write_report
     write_report()

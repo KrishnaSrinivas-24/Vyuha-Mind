@@ -19,6 +19,9 @@ from app.adk_runtime import (
     _is_transient,
     gemini_api_key,
     gemini_model,
+    llm_provider,
+    ollama_chat,
+    ollama_model,
 )
 from app.utils import region_code
 
@@ -242,6 +245,37 @@ def _strip_fences(text: str) -> str:
     return text.strip()
 
 
+def _call_ollama(prompt: str) -> Optional[str]:
+    """Same contract as _call_gemini, against a local Ollama server."""
+    if llm_telemetry.llm_disabled():
+        return None
+    model = ollama_model()
+    for attempt in range(2):
+        started = time.perf_counter()
+        try:
+            text, in_tok, out_tok = ollama_chat(
+                "You extract structured fields from product documents.", prompt, json_format="json"
+            )
+            llm_telemetry.record(provider="ollama", model=model, agent="prd_extractor",
+                                 latency_ms=(time.perf_counter() - started) * 1000.0, outcome="ok",
+                                 input_tokens=in_tok, output_tokens=out_tok)
+            return text
+        except Exception as exc:
+            outcome = _classify_error(exc)
+            llm_telemetry.record(provider="ollama", model=model, agent="prd_extractor",
+                                 latency_ms=(time.perf_counter() - started) * 1000.0, outcome=outcome)
+            logger.warning("PRD extraction call failed: %s", type(exc).__name__)
+            if attempt == 0 and _is_transient(outcome):
+                time.sleep(RETRY_BACKOFF_SECONDS)
+                continue
+            return None
+    return None
+
+
+def _call_llm(prompt: str) -> Optional[str]:
+    return _call_ollama(prompt) if llm_provider() == "ollama" else _call_gemini(prompt)
+
+
 def _call_gemini(prompt: str) -> Optional[str]:
     """One Gemini call at temperature 0, retried once after a short wait on a 429 or 5xx."""
     key = gemini_api_key()
@@ -296,9 +330,9 @@ def _call_gemini(prompt: str) -> Optional[str]:
 
 
 def extract_prd_fields(text_content: str) -> Dict[str, Any]:
-    """Return the extracted fields plus ``extraction_mode`` ("gemini" or "heuristic")."""
+    """Return the extracted fields plus ``extraction_mode`` ("gemini", "ollama" or "heuristic")."""
     text_content = text_content[:MAX_PRD_CHARS]
-    raw = _call_gemini(build_extraction_prompt(text_content))
+    raw = _call_llm(build_extraction_prompt(text_content))
     if raw is None:
         parsed = heuristic_parse_prd_text(text_content)
         parsed["extraction_mode"] = "heuristic"
@@ -313,5 +347,5 @@ def extract_prd_fields(text_content: str) -> Dict[str, Any]:
         parsed["extraction_mode"] = "heuristic"
         return parsed
     parsed.setdefault("warnings", [])
-    parsed["extraction_mode"] = "gemini"
+    parsed["extraction_mode"] = llm_provider()
     return parsed
