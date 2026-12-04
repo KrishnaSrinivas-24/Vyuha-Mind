@@ -164,12 +164,6 @@ lllll.*
 # ============================================================================
 # Large/Binary Files
 # ============================================================================
-warroom-ui.html
-
-# Documentation (keep these)
-*.md
-README.md
-CONTRIBUTING.md
 
 # ============================================================================
 # Temporary Files
@@ -212,3 +206,7 @@ build/
 
 
 _to_delete/
+
+# Local-only hackathon assets
+test_videos/
+plan/
