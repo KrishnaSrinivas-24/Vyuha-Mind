@@ -12,6 +12,39 @@ def _band(value: float, thresholds: List[float], labels: List[str]) -> str:
     return labels[-1]
 
 
+# Weights sum to 1.0, so the score spans the full 0-100 range: an ideal state
+# (demand=1, confidence=1, competition=0, risk=0, volatility=0) scores 100 and
+# the worst state scores 0. The previous formula subtracted penalties from
+# 0.4*demand + 0.3*confidence, which capped the score at 70 and made the
+# HIGH_POTENTIAL band (>= 85) unreachable.
+SCORE_WEIGHTS = {
+    "demand": 0.35,
+    "confidence": 0.25,
+    "low_competition": 0.20,
+    "low_risk": 0.15,
+    "low_volatility": 0.05,
+}
+
+
+def compute_success_score(
+    demand: float,
+    confidence: float,
+    competition: float,
+    risk: float,
+    market_volatility: float,
+) -> int:
+    """Weighted 0-100 viability score. Every input is clamped to [0, 1]."""
+    w = SCORE_WEIGHTS
+    raw = (
+        w["demand"] * clamp(demand)
+        + w["confidence"] * clamp(confidence)
+        + w["low_competition"] * (1 - clamp(competition))
+        + w["low_risk"] * (1 - clamp(risk))
+        + w["low_volatility"] * (1 - clamp(market_volatility))
+    )
+    return round(clamp(raw) * 100)
+
+
 def evaluate(final_state: Dict[str, Any], history: List[Dict[str, Any]]) -> Dict[str, Any]:
     demand = float(final_state.get("demand", 0.5))
     competition = float(final_state.get("competition", 0.5))
@@ -19,10 +52,7 @@ def evaluate(final_state: Dict[str, Any], history: List[Dict[str, Any]]) -> Dict
     risk = float(final_state.get("risk", 0.5))
     market_volatility = float(final_state.get("market_volatility", 0.5))
 
-    success_raw = 0.40 * demand + 0.30 * confidence - 0.20 * competition - 0.10 * risk
-    volatility_penalty = market_volatility * 0.05
-    success_raw -= volatility_penalty
-    success_score = round(clamp(success_raw) * 100)
+    success_score = compute_success_score(demand, confidence, competition, risk, market_volatility)
 
     if success_score >= 85:
         status = "HIGH_POTENTIAL"
