@@ -71,10 +71,10 @@ The weights sum to 1, so the score spans 0–100. Bands: **HIGH_POTENTIAL** ≥ 
 
 `python -m evals.run` reproduces every number in [evals/REPORT.md](evals/REPORT.md). Deterministic mode (no LLM, no network) currently measures:
 
-- **PRD extraction (heuristic parser):** 72% field accuracy on 20 hand-labelled PRDs (95% CI 63–79%). Product name and price are the weakest fields (50% and 60%).
+- **PRD extraction (heuristic parser):** the first eval run found 72% field accuracy on 20 development PRDs and 78% on 10 held-out PRDs written before any fix. It exposed real bugs: `$`/`€` prices read as missing, the document title taken as the product name, and a scenario classifier that read "no major supply shocks" as a supply crisis. After the fixes: 100% on both sets (95% CI 97–100% and 94–100%). Both sets are small, clean, and written by the same author, so this shows the fixes generalise to similar documents, not to messy real PRDs.
 - **Consistency:** identical scores on repeat runs; a higher price never raised the score, and a boom never scored below a recession (27 pairs each). Adding features lowered the score in 22% of pairs: higher demand draws a stronger competitor response.
 - **Fault injection:** 7 injected failures (sources down or hung, market agent hung, Gemini errors, 429s and non-JSON output, a crashing agent). Every run finished, reported the failure, and fell back to the deterministic score where designed to.
-- **Latency:** `POST /simulate` p50 16 ms, p95 19 ms over 108 requests with no LLM calls (in process, on the machine in the report).
+- **Latency:** `POST /simulate` p50 15 ms, p95 18 ms over 108 requests with no LLM calls (in process, on the machine in the report).
 
 LLM mode (`--mode llm`, Gemini) has not been run yet. Its accuracy, latency and cost per run will be added to the report when it is.
 
