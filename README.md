@@ -77,7 +77,7 @@ Prices are entered in local currency and mapped to a 0–1 `price_index` against
 
 ## Known limitations
 
-- The deterministic agents are hand-tuned, not fitted to data. In deterministic mode, across 5,760 input combinations, runs score 25–76: NOT_RECOMMENDED, RISKY and MODERATE_POTENTIAL all occur, but HIGH_POTENTIAL does not. Competition only rises step to step, and a strong product triggers an aggressive competitor response.
+- The deterministic agents are hand-tuned, not fitted to data. Competition starts from the scenario (higher in crowded, high-pressure markets), eases when the product poses little threat, and drifts back toward that starting level. In deterministic mode, across 5,760 input combinations, runs score 24–82: NOT_RECOMMENDED, RISKY and MODERATE_POTENTIAL all occur, but HIGH_POTENTIAL (≥ 85) does not, because a product strong enough to score that high always draws a reactive competitor. The band cut-offs will be revisited with eval-harness data.
 - The competitor's price response is applied to the simulated product price, not tracked as a separate competitor price.
 - Python threads can't be killed, so an agent call that times out keeps running in the background until its own HTTP timeout ends it.
 - `/simulate/monte-carlo` perturbs market inputs by σ = 0.01, so its spread is small and reflects input noise only.

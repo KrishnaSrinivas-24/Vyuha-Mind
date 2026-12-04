@@ -134,6 +134,21 @@ def scenario_market_defaults(config: Dict[str, Any], reason: str = "") -> Dict[s
     }
 
 
+def baseline_competition(state: Dict[str, Any]) -> float:
+    """Starting competition for the scenario: crowded, high-pressure markets start higher.
+
+    Stable market ~0.32, economic boom ~0.29, LPG crisis ~0.47.
+    """
+    return round(clamp(0.2 + 0.3 * float(state.get("market_pressure", 0.4))), 4)
+
+
+# Competition change per step for each strategy, before step and supply adjustments.
+# "ignore" is negative: when a product poses little threat, rivals shift attention elsewhere.
+COMPETITION_DELTAS = {"aggressive": 0.10, "reactive": 0.06, "monitoring": 0.02, "ignore": -0.03}
+# Pull toward the scenario baseline each step, so competition settles instead of only rising.
+COMPETITION_REVERSION = 0.15
+
+
 def market_analysis_agent(config: Dict[str, Any]) -> Dict[str, Any]:
     """
     Analyze market conditions and generate market metrics.
@@ -439,12 +454,14 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
     - High threat (>75%): Aggressive response (price cuts 15%)
     - Medium-high threat (>50%): Reactive response (price cuts 8%)
     - Medium threat (>30%): Monitoring mode (marketing, minimal action)
-    - Low threat (≤30%): Ignore mode (no response)
+    - Low threat (≤30%): Ignore mode (competition eases by 0.03)
     
-    Step-based adjustments:
+    Adjustments to a rising delta:
     - Step 1: Competitors hesitant (60% of normal delta)
-    - Step 3+: Competitors emboldened (+2% base delta)
+    - Step 3+: Aggressive/reactive competitors add 0.02
     - High supply disruption: Blunted response (75% of normal)
+    Every step, competition is also pulled 15% of the way back toward the
+    scenario's baseline (``state["competition_baseline"]``), so it can fall.
     
     Threat Calculation:
         threat = demand * 60% + market_volatility * 40%
@@ -473,32 +490,22 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
     threat = state["demand"] * 0.6 + state["market_volatility"] * 0.4
 
     if threat > 0.75:
-        strategy = "aggressive"
-        competition_delta = 0.12
-        price_cut_pct = 0.15
-        action = "price_cut"
+        strategy, price_cut_pct, action = "aggressive", 0.15, "price_cut"
     elif threat > 0.50:
-        strategy = "reactive"
-        competition_delta = 0.09
-        price_cut_pct = 0.08
-        action = "price_cut"
+        strategy, price_cut_pct, action = "reactive", 0.08, "price_cut"
     elif threat > 0.30:
-        strategy = "monitoring"
-        competition_delta = 0.04
-        price_cut_pct = 0.0
-        action = "marketing_push"
+        strategy, price_cut_pct, action = "monitoring", 0.0, "marketing_push"
     else:
-        strategy = "ignore"
-        competition_delta = 0.01
-        price_cut_pct = 0.0
-        action = "none"
+        strategy, price_cut_pct, action = "ignore", 0.0, "none"
+    competition_delta = COMPETITION_DELTAS[strategy]
 
-    if step == 1:
-        competition_delta *= 0.6
-    if step >= 3:
-        competition_delta += 0.02
-    if state["supply_disruption"] > 0.6:
-        competition_delta *= 0.75
+    if competition_delta > 0:
+        if step == 1:
+            competition_delta *= 0.6
+        if step >= 3 and strategy in {"aggressive", "reactive"}:
+            competition_delta += 0.02
+        if state["supply_disruption"] > 0.6:
+            competition_delta *= 0.75
 
     adk_output = _adk_runner.run_json_agent(
         name="competitor_agent",
@@ -534,12 +541,14 @@ def competitor_agent(state: Dict[str, Any], config: Dict[str, Any], step: int) -
         strategy = str(adk_output.get("strategy", strategy)).lower()
         if strategy not in {"aggressive", "reactive", "monitoring", "ignore"}:
             strategy = "reactive"
-        competition_delta = clamp(float(adk_output.get("competition_delta", competition_delta)), 0.0, 0.35)
+        competition_delta = clamp(float(adk_output.get("competition_delta", competition_delta)), -0.1, 0.35)
         price_cut_pct = clamp(float(adk_output.get("price_adjustment_pct", price_cut_pct)), 0.0, 0.2)
         action = str(adk_output.get("action", action)).lower()
         if action not in {"price_cut", "feature_launch", "marketing_push", "none"}:
             action = "none"
 
+    baseline = float(state.get("competition_baseline", state["competition"]))
+    competition_delta -= COMPETITION_REVERSION * (state["competition"] - baseline)
     new_competition = clamp(state["competition"] + competition_delta)
 
     original_price = state["raw_price"]

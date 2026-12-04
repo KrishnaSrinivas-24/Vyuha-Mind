@@ -191,5 +191,33 @@ class PrdExtractorTests(unittest.TestCase):
         self.assertEqual(out["price"], 4999.0)
 
 
+class CompetitionDynamicsTests(unittest.TestCase):
+    def _state(self, cfg, **kw):
+        state = orchestrator.initialize_state(cfg)
+        state.update(agents.scenario_market_defaults(cfg))
+        orchestrator._set_competition_baseline(state)
+        state.update(kw)
+        return state
+
+    def test_competition_starts_from_the_scenario(self):
+        boom = self._state(build_config(_input(market_scenario="economic boom growth")))
+        lpg = self._state(build_config(_input(market_scenario="LPG crisis energy shortage")))
+        self.assertLess(boom["competition"], lpg["competition"])
+
+    def test_competition_eases_when_threat_is_low(self):
+        cfg = build_config(_input(market_scenario="economic boom growth"))
+        state = self._state(cfg, demand=0.2, market_volatility=0.1)
+        state["competition"] = state["competition_baseline"] + 0.2
+        out = agents.competitor_agent(state, cfg, 4)
+        self.assertEqual(out["strategy"], "ignore")
+        self.assertLess(out["competition"], state["competition"])
+
+    def test_strong_demand_still_raises_competition(self):
+        cfg = build_config(_input(market_scenario="economic boom growth"))
+        state = self._state(cfg, demand=0.95, market_volatility=0.6)
+        out = agents.competitor_agent(state, cfg, 2)
+        self.assertGreater(out["competition"], state["competition"])
+
+
 if __name__ == "__main__":
     unittest.main()

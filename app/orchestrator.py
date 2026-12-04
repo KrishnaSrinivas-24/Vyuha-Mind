@@ -29,6 +29,7 @@ from app.agents import (
     customer_agent,
     investor_agent,
     market_analysis_agent,
+    baseline_competition,
     scenario_market_defaults,
 )
 
@@ -135,6 +136,12 @@ def _safe_agent_call(
             return None, f"llm_parse_fail:{agent_name}"
 
     return output, None
+
+
+def _set_competition_baseline(state: Dict[str, Any]) -> None:
+    """Start competition from the scenario once market values are known."""
+    state["competition_baseline"] = baseline_competition(state)
+    state["competition"] = state["competition_baseline"]
 
 
 def initialize_state(config: Dict[str, Any]) -> Dict[str, Any]:
@@ -282,6 +289,7 @@ def _run_simulation(config: Dict[str, Any], num_steps: int = 5) -> Dict[str, Any
             ]
         }
     )
+    _set_competition_baseline(state)
 
     try:
         for step in range(1, num_steps + 1):
@@ -511,6 +519,7 @@ def run_simulation_with_fixed_market(
     state = initialize_state(config)
     history: List[Dict[str, Any]] = []
     state.update(market_context_values)
+    _set_competition_baseline(state)
 
     for step in range(1, num_steps + 1):
         state["step"] = step
