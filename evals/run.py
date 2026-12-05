@@ -71,6 +71,15 @@ def _pace(args: argparse.Namespace) -> float:
     return 0.0 if os.getenv("LLM_PROVIDER", "gemini").strip().lower() == "ollama" else 20.0
 
 
+def _ok_llm_calls(out: dict) -> int:
+    """Successful LLM calls across all suites in a results dict."""
+    total = 0
+    for suite in out["suites"].values():
+        outcomes = (suite.get("llm") or {}).get("outcomes") or suite.get("llm_outcomes") or {}
+        total += int(outcomes.get("ok", 0))
+    return total
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mode", choices=["deterministic", "llm"], default="deterministic")
@@ -147,7 +156,17 @@ def main() -> None:
     if args.mode == "llm" and out["provider"] != "gemini":
         name = f"llm-{out['provider']}"  # llm.json stays the Gemini run
     path = RESULTS / f"{name}{suffix}.json"
-    path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(out, indent=2) + "\n"
+    # Keep every run, so a bad rerun never erases a good one.
+    history = RESULTS / "history"
+    history.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M")
+    (history / f"{name}{suffix}-{stamp}.json").write_text(text, encoding="utf-8")
+    if args.mode == "llm" and _ok_llm_calls(out) == 0:
+        print(f"no LLM call succeeded (quota, model name or server down?); kept the previous {path.name}, "
+              f"this run is in results/history/", file=sys.stderr)
+        return
+    path.write_text(text, encoding="utf-8")
     from evals.report import write_report
     write_report()
     print(f"wrote {path.relative_to(ROOT)} and evals/REPORT.md", file=sys.stderr)

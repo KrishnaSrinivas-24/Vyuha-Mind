@@ -213,3 +213,4 @@ plan/
 
 # Eval smoke runs
 evals/results/*-quick.json
+evals/results/history/
