@@ -78,3 +78,17 @@ class OllamaProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_http_errors_are_classified_by_status_code():
+    import io
+    import urllib.error
+
+    from app.llm_runtime import _classify_error
+
+    def err(code):
+        return urllib.error.HTTPError("http://localhost:11434/api/chat", code, "x", {}, io.BytesIO(b'{"error":"model not found"}'))
+
+    assert _classify_error(err(404)) == "error:http_404"
+    assert _classify_error(err(429)) == "rate_limited"
+    assert _classify_error(err(503)) == "server_error"

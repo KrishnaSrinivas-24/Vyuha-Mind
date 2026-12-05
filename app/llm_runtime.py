@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import time
+import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional, Tuple
 
@@ -107,8 +108,17 @@ def ollama_chat(
         "options": {"temperature": 0, "num_predict": max_tokens},
     }
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Ollama puts the reason in the body, e.g. {"error": "model 'x' not found"}.
+        try:
+            reason = json.loads(exc.read().decode("utf-8")).get("error", "")
+        except Exception:
+            reason = ""
+        logger.warning("Ollama HTTP %s for model %s: %s", exc.code, body["model"], reason[:200])
+        raise
     text = (data.get("message") or {}).get("content") or ""
     return text, data.get("prompt_eval_count"), data.get("eval_count")
 
@@ -135,6 +145,13 @@ def _is_transient(outcome: str) -> bool:
 
 
 def _classify_error(exc: Exception) -> str:
+    code = getattr(exc, "code", None)
+    if isinstance(exc, urllib.error.HTTPError) and isinstance(code, int):
+        if code == 429:
+            return "rate_limited"
+        if code >= 500:
+            return "server_error"
+        return f"error:http_{code}"
     msg = str(exc).lower()
     if "resource_exhausted" in msg or "quota" in msg or "429" in msg:
         return "rate_limited"
@@ -150,7 +167,10 @@ def gemini_generate(
 
     With ``schema``, Gemini is asked for JSON that follows it. Raises on API errors.
     """
-    client = genai.Client(api_key=gemini_api_key())
+    # Without an HTTP timeout a stalled request can hold a worker thread for
+    # minutes after the orchestrator has already given up on it.
+    timeout_ms = int(float(os.getenv("LLM_CALL_TIMEOUT_SECONDS", "10")) * 1000)
+    client = genai.Client(api_key=gemini_api_key(), http_options=types.HttpOptions(timeout=timeout_ms))
     config = types.GenerateContentConfig(
         system_instruction=system,
         temperature=0.0,

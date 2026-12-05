@@ -89,6 +89,12 @@ def run(mode: str, n_runs: int, pace_seconds: float = 0.0) -> Dict[str, Any]:
         # Latency of runs where every agent call reached the LLM (none skipped).
         "latency_ms_full_llm_runs": {"n": len(llm_run_latencies), "p50": percentile(llm_run_latencies, 50),
                                      "p95": percentile(llm_run_latencies, 95)},
+        # Per-call latency of LLM calls that succeeded. On a rate-limited free
+        # tier, run latency is mostly waiting; this is the model's own speed.
+        "llm_call_latency_ms_ok": {
+            "n": len(ok_ms := [c["latency_ms"] for c in all_calls if c.get("outcome") == "ok"]),
+            "p50": percentile(ok_ms, 50), "p95": percentile(ok_ms, 95),
+        },
         "pace_seconds": pace_seconds,
         "breaker_wait_seconds": waited,
         "llm_outcomes": outcome_counts(all_calls),
