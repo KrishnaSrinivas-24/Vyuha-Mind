@@ -166,6 +166,15 @@ def main() -> None:
         print(f"no LLM call succeeded (quota, model name or server down?); kept the previous {path.name}, "
               f"this run is in results/history/", file=sys.stderr)
         return
+    if args.suites and path.exists():
+        # A partial rerun (--suites) replaces only those suites in the saved file.
+        merged = json.loads(path.read_text(encoding="utf-8"))
+        merged.setdefault("suite_meta", {})
+        for suite_name, result in out["suites"].items():
+            merged["suites"][suite_name] = result
+            merged["suite_seconds"][suite_name] = out["suite_seconds"].get(suite_name)
+            merged["suite_meta"][suite_name] = {"commit": out["commit"], "ran_at": out["ran_at"], "model": out["model"]}
+        text = json.dumps(merged, indent=2) + "\n"
     path.write_text(text, encoding="utf-8")
     from evals.report import write_report
     write_report()
