@@ -25,10 +25,6 @@ ones. The held-out set has now been used to check one round of fixes; a new one
 should be written before the next round. The simulator itself has no ground truth to score against, so suites 2–4
 check behaviour and reliability, not whether a launch would really succeed.
 
-## LLM mode
-
-Not run yet. Run `python -m evals.run --mode llm` with `GOOGLE_API_KEY` set in `.env`.
-
 ## Deterministic mode (no LLM)
 
 Run 2026-12-04 18:49 UTC on commit `5e11a99`, Python 3.13.18, live market sources off. Raw numbers: `evals/results/deterministic.json`.
@@ -112,3 +108,61 @@ Each case breaks one dependency and runs 20 simulations (5 steps).
 | Cost per run | mean $0.00000, p95 $0.00000 |
 | HTTP failures | 0 |
 | Status bands | MODERATE_POTENTIAL 42, NOT_RECOMMENDED 27, RISKY 39 |
+
+## LLM mode (ollama: gemma4:e2b-it-qat)
+
+Run 2026-12-05 11:49 UTC on commit `9c7e110`, Python 3.12.10, live market sources off. Raw numbers: `evals/results/llm-ollama.json`.
+
+### 1a. PRD extraction, development set
+
+20 hand-labelled PRDs (`evals/datasets/prd`), 6 fields each. Extraction path used: heuristic: 1, ollama: 19.
+
+| Metric | Result |
+|---|---|
+| Field accuracy (all 6 fields) | 100% (n=120, 95% CI 97–100%) |
+| PRDs with every field right | 100% (n=20, 95% CI 84–100%) |
+| Feature list F1 (mean) | 0.92 |
+| product_name | 100% (n=20, 95% CI 84–100%) |
+| price | 100% (n=20, 95% CI 84–100%) |
+| region | 100% (n=20, 95% CI 84–100%) |
+| pricing_strategy | 100% (n=20, 95% CI 84–100%) |
+| target_audience | 100% (n=20, 95% CI 84–100%) |
+| scenario_tag | 100% (n=20, 95% CI 84–100%) |
+| Latency per PRD | p50 52,439 ms, p95 98,179 ms |
+| LLM calls / cost | 20 calls, $0.0000 total |
+| LLM call outcomes | error:TimeoutError: 1, ok: 19 |
+
+### 1b. PRD extraction, held-out set
+
+10 hand-labelled PRDs (`evals/datasets/prd_holdout`), 6 fields each. Extraction path used: ollama: 9, heuristic: 1.
+
+| Metric | Result |
+|---|---|
+| Field accuracy (all 6 fields) | 98% (n=60, 95% CI 91–100%) |
+| PRDs with every field right | 90% (n=10, 95% CI 60–98%) |
+| Feature list F1 (mean) | 1.00 |
+| product_name | 90% (n=10, 95% CI 60–98%) |
+| price | 100% (n=10, 95% CI 72–100%) |
+| region | 100% (n=10, 95% CI 72–100%) |
+| pricing_strategy | 100% (n=10, 95% CI 72–100%) |
+| target_audience | 100% (n=10, 95% CI 72–100%) |
+| scenario_tag | 100% (n=10, 95% CI 72–100%) |
+| Latency per PRD | p50 46,245 ms, p95 1,352,403 ms |
+| LLM calls / cost | 10 calls, $0.0000 total |
+| LLM call outcomes | error:TimeoutError: 1, ok: 9 |
+
+### 4. Latency and cost of `POST /simulate`
+
+10 requests, 5 steps each, in-process API client.
+
+| Metric | Result |
+|---|---|
+| Latency | p50 24,743 ms, p95 76,444 ms, max 76,444 ms |
+| LLM calls per run | mean 1.2, max 3 |
+| Runs with no LLM call (deterministic fallback) | 0 of 10 |
+| Latency, runs where every agent reached the LLM | n=0, p50 n/a, p95 n/a |
+| LLM call outcomes | parse_fail: 12, skipped_breaker_open: 109 |
+| Tokens per run | 108.6 in, 614.4 out (mean) |
+| Cost per run | mean $0.00000, p95 $0.00000 |
+| HTTP failures | 0 |
+| Status bands | MODERATE_POTENTIAL 6, RISKY 4 |

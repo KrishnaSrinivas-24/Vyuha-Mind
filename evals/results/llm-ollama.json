@@ -1,0 +1,678 @@
+{
+  "mode": "llm",
+  "provider": "ollama",
+  "model": "gemma4:e2b-it-qat",
+  "agent_timeout_seconds": 60.0,
+  "live_sources": false,
+  "quick": false,
+  "commit": "9c7e110",
+  "ran_at": "2026-12-05 11:49 UTC",
+  "python": "3.12.10",
+  "sizes": {
+    "repeats": 3,
+    "repeat_inputs": 5,
+    "fault_inputs": 10,
+    "latency_runs": 10
+  },
+  "suites": {
+    "prd": {
+      "dataset": "prd",
+      "n_prds": 20,
+      "extraction_modes": {
+        "heuristic": 1,
+        "ollama": 19
+      },
+      "field_accuracy": {
+        "rate": 1.0,
+        "n": 120,
+        "ci95": [
+          0.969,
+          1.0
+        ]
+      },
+      "per_field": {
+        "product_name": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        },
+        "price": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        },
+        "region": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        },
+        "pricing_strategy": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        },
+        "target_audience": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        },
+        "scenario_tag": {
+          "rate": 1.0,
+          "n": 20,
+          "ci95": [
+            0.839,
+            1.0
+          ]
+        }
+      },
+      "all_fields_correct": {
+        "rate": 1.0,
+        "n": 20,
+        "ci95": [
+          0.839,
+          1.0
+        ]
+      },
+      "features_f1_mean": 0.923,
+      "latency_ms": {
+        "p50": 52438.6,
+        "p95": 98179.1
+      },
+      "llm": {
+        "calls": 20,
+        "outcomes": {
+          "error:TimeoutError": 1,
+          "ok": 19
+        },
+        "cost": {
+          "usd": 0.0,
+          "unpriced_models": [],
+          "calls_without_usage": 0
+        }
+      },
+      "rows": [
+        {
+          "prd": "p01_smart_oven.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 0.889,
+          "misses": {}
+        },
+        {
+          "prd": "p02_aura_fleet.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 0.0,
+          "misses": {}
+        },
+        {
+          "prd": "p03_brewbuddy.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p04_ledgerly.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p05_voltride.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 0.571,
+          "misses": {}
+        },
+        {
+          "prd": "p06_kisansense.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p07_auraglow.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p08_shieldcam.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p09_gasless_grill.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p10_medibox.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p11_tutorly.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p12_cargo_tracker.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p13_ecokit.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p14_fitloop.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p15_no_price.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p16_fuelsaver.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p17_homechef.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p18_securevault.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p19_snackr.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "p20_rainready.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        }
+      ]
+    },
+    "prd_holdout": {
+      "dataset": "prd_holdout",
+      "n_prds": 10,
+      "extraction_modes": {
+        "ollama": 9,
+        "heuristic": 1
+      },
+      "field_accuracy": {
+        "rate": 0.983,
+        "n": 60,
+        "ci95": [
+          0.911,
+          0.997
+        ]
+      },
+      "per_field": {
+        "product_name": {
+          "rate": 0.9,
+          "n": 10,
+          "ci95": [
+            0.596,
+            0.982
+          ]
+        },
+        "price": {
+          "rate": 1.0,
+          "n": 10,
+          "ci95": [
+            0.722,
+            1.0
+          ]
+        },
+        "region": {
+          "rate": 1.0,
+          "n": 10,
+          "ci95": [
+            0.722,
+            1.0
+          ]
+        },
+        "pricing_strategy": {
+          "rate": 1.0,
+          "n": 10,
+          "ci95": [
+            0.722,
+            1.0
+          ]
+        },
+        "target_audience": {
+          "rate": 1.0,
+          "n": 10,
+          "ci95": [
+            0.722,
+            1.0
+          ]
+        },
+        "scenario_tag": {
+          "rate": 1.0,
+          "n": 10,
+          "ci95": [
+            0.722,
+            1.0
+          ]
+        }
+      },
+      "all_fields_correct": {
+        "rate": 0.9,
+        "n": 10,
+        "ci95": [
+          0.596,
+          0.982
+        ]
+      },
+      "features_f1_mean": 1.0,
+      "latency_ms": {
+        "p50": 46245.2,
+        "p95": 1352402.6
+      },
+      "llm": {
+        "calls": 10,
+        "outcomes": {
+          "error:TimeoutError": 1,
+          "ok": 9
+        },
+        "cost": {
+          "usd": 0.0,
+          "unpriced_models": [],
+          "calls_without_usage": 0
+        }
+      },
+      "rows": [
+        {
+          "prd": "h01_quickwash.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h02_claimbot.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h03_bikebox.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h04_chaiwala.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h05_vaultpay.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": false,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {
+            "product_name": {
+              "got": "VaultPay",
+              "gold": "VaultPay Business Card"
+            }
+          }
+        },
+        {
+          "prd": "h06_greengrocer.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h07_tractorlink.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h08_dronecam.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h09_studyspace.md",
+          "extraction_mode": "heuristic",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        },
+        {
+          "prd": "h10_e20kit.md",
+          "extraction_mode": "ollama",
+          "checks": {
+            "product_name": true,
+            "price": true,
+            "region": true,
+            "pricing_strategy": true,
+            "target_audience": true,
+            "scenario_tag": true
+          },
+          "features_f1": 1.0,
+          "misses": {}
+        }
+      ]
+    },
+    "latency": {
+      "runs": 10,
+      "steps": 5,
+      "http_failures": 0,
+      "latency_ms": {
+        "p50": 24742.6,
+        "p95": 76443.8,
+        "max": 76443.8
+      },
+      "runs_without_llm": 0,
+      "latency_ms_full_llm_runs": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "llm_call_latency_ms_ok": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "pace_seconds": 0.0,
+      "breaker_wait_seconds": 270.0,
+      "llm_outcomes": {
+        "parse_fail": 12,
+        "skipped_breaker_open": 109
+      },
+      "llm_calls_per_run": {
+        "mean": 1.2,
+        "max": 3
+      },
+      "tokens_per_run": {
+        "input_mean": 108.6,
+        "output_mean": 614.4
+      },
+      "cost_usd_per_run": {
+        "mean": 0.0,
+        "p95": 0.0
+      },
+      "status_counts": {
+        "MODERATE_POTENTIAL": 6,
+        "RISKY": 4
+      }
+    }
+  },
+  "suite_seconds": {
+    "prd": 1122.1,
+    "prd_holdout": 1759.9,
+    "latency": 575.3
+  }
+}

@@ -82,7 +82,10 @@ The weights sum to 1, so the score spans 0–100. Bands: **HIGH_POTENTIAL** ≥ 
 - **Fault injection:** 7 injected failures (sources down or hung, market agent hung, Gemini errors, 429s and non-JSON output, a crashing agent). Every run finished, reported the failure, and fell back to the deterministic score where designed to.
 - **Latency:** `POST /simulate` p50 15 ms, p95 18 ms over 108 requests with no LLM calls (in process, on the machine in the report).
 
-LLM mode runs with `--mode llm` (Gemini) or `--mode llm --provider ollama` (local model). It has not been fully measured yet. Its accuracy, latency and cost per run will be added to the report when it is.
+LLM mode runs with `--mode llm` (Gemini) or `--mode llm --provider ollama` (local model). Measured so far ([evals/results/llm-ollama.json](evals/results/llm-ollama.json), Gemma 4 E2B `gemma4:e2b-it-qat` on a laptop RTX 2050 with 4 GB VRAM, 2026-12-05):
+
+- **PRD extraction with a local model:** the model handled 19 of 20 dev PRDs and 9 of 10 held-out PRDs; one call per set timed out and fell back to the heuristic parser. Field accuracy 100% on dev (120 fields) and 98.3% on held-out (60 fields; one product name wrong). Cost $0. Median time per PRD about 50 s, because the 4.3 GB model does not fit in 4 GB of VRAM and partly runs on the CPU.
+- **Not measured yet:** the LLM agents during a simulation (the local run's agent replies were cut off before the JSON ended, fixed after that run) and Gemini (the free-tier daily quota ran out before a clean run). Simulation latency and cost with an LLM are therefore not reported.
 
 ### Prices across currencies
 
