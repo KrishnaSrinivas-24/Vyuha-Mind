@@ -92,3 +92,10 @@ def test_http_errors_are_classified_by_status_code():
     assert _classify_error(err(404)) == "error:http_404"
     assert _classify_error(err(429)) == "rate_limited"
     assert _classify_error(err(503)) == "server_error"
+
+
+def test_json_is_found_inside_extra_text():
+    from app.llm_runtime import _extract_json_text
+
+    assert _extract_json_text('<think>hmm</think> Here: {"demand": 0.6} done') == {"demand": 0.6}
+    assert _extract_json_text('{"demand": 0.6, "reasoning": "cut off') is None

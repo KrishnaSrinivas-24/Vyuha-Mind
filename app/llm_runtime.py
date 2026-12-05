@@ -106,6 +106,9 @@ def ollama_chat(
         "format": json_format,
         "stream": False,
         "options": {"temperature": 0, "num_predict": max_tokens},
+        # Thinking models (Gemma 4, Qwen 3) otherwise spend the token budget on
+        # reasoning and the JSON gets cut off.
+        "think": False,
     }
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     try:
@@ -118,7 +121,14 @@ def ollama_chat(
         except Exception:
             reason = ""
         logger.warning("Ollama HTTP %s for model %s: %s", exc.code, body["model"], reason[:200])
-        raise
+        if exc.code == 400 and "think" in reason.lower():
+            # Model without a thinking mode: ask again without the flag.
+            body.pop("think")
+            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "120"))) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        else:
+            raise
     text = (data.get("message") or {}).get("content") or ""
     return text, data.get("prompt_eval_count"), data.get("eval_count")
 
@@ -136,7 +146,16 @@ def _extract_json_text(text: str) -> Optional[Dict[str, Any]]:
         if isinstance(parsed, dict):
             return parsed
     except json.JSONDecodeError:
-        return None
+        pass
+    # Small local models sometimes wrap the object in prose or <think> text.
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if 0 <= start < end:
+        try:
+            parsed = json.loads(cleaned[start:end + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            return None
     return None
 
 
