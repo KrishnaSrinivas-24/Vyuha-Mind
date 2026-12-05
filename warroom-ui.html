@@ -540,11 +540,9 @@ canvas{width:100%!important}
 
   <!-- MARKET TICKER -->
   <div class="ticker" style="margin-bottom:14px">
-    <div class="ticker-label">// LIVE FEED</div>
+    <div class="ticker-label" id="ticker-label">// MARKET EVENTS</div>
     <div class="ticker-scroll">
-      <span class="ticker-inner" id="ticker-text">
-        ⚡ LPG prices up 35% in India this month &nbsp;|&nbsp; Electric cooker demand surges 40% in Andhra Pradesh &nbsp;|&nbsp; Competitor brand slashes induction stove price by ₹400 &nbsp;|&nbsp; Government announces electric cooking subsidy scheme &nbsp;|&nbsp; Iran-US tensions escalate — Strait of Hormuz at risk &nbsp;|&nbsp; Consumer sentiment index at 3-year low in energy sector &nbsp;|&nbsp; VC investment in clean energy appliances up 120% QoQ &nbsp;|&nbsp; ⚡ LPG prices up 35% in India this month &nbsp;|&nbsp; Electric cooker demand surges 40% in Andhra Pradesh &nbsp;|&nbsp; Competitor brand slashes induction stove price by ₹400 &nbsp;|&nbsp; Government announces electric cooking subsidy scheme
-      </span>
+      <span class="ticker-inner" id="ticker-text" style="animation:none">Run a simulation to see the market events it used.</span>
     </div>
   </div>
 
@@ -1398,9 +1396,11 @@ async function launchSimulation(){
     renderPipelineOutputs();
 
     const marketEvents = pipeline.market_analyzer_agent?.market_context?.key_events || [];
-    if (marketEvents.length) {
-      document.getElementById('ticker-text').textContent = marketEvents.join(' | ') + ' | ' + marketEvents.join(' | ');
-    }
+    const tickerEl = document.getElementById('ticker-text');
+    const live = pipeline.market_analyzer_agent?.market_context?.execution_mode !== 'deterministic_defaults';
+    document.getElementById('ticker-label').textContent = live ? '// MARKET EVENTS · live sources' : '// MARKET EVENTS · scenario defaults';
+    tickerEl.textContent = marketEvents.length ? marketEvents.join('  |  ') + '  |  ' + marketEvents.join('  |  ') : 'No market events were returned for this run.';
+    tickerEl.style.animation = marketEvents.length ? '' : 'none';
 
     updateAll(currentStep || 1);
     renderRecommendation();
